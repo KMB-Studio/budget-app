@@ -1,0 +1,29 @@
+# Dépendances et sorties de construction
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Résultats des tests
+playwright-report/
+test-results/
+blob-report/
+
+# Fichiers locaux : ne jamais envoyer de secrets ni de données personnelles
+.env
+.env.*
+*.pem
+*.key
+*.kombien
+*.csv
+*.xlsx
+*.xls
+*.ods
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Tests locaux sur de vrais tickets (jamais dans GitHub, voir décision D14)
+local-private/
+tickets-reels/

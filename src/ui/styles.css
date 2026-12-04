@@ -1,0 +1,206 @@
+/* Apparence de KOMBIEN.
+   Principes : gros textes lisibles, titres et boutons en gras, jamais la couleur seule pour
+   transmettre une information (toujours un mot ou un symbole), contrastes vérifiés par test. */
+
+/* Thème clair (par défaut) */
+:root {
+  --fond: #f5f7f9;
+  --surface: #ffffff;
+  --texte: #151820;
+  --texte-doux: #4a5260;
+  --bordure: #c9cfd8;
+  --accent: #277548;
+  --sur-accent: #ffffff;
+  --info-fond: #e6eef7;
+  --info-texte: #123a63;
+  --attention-fond: #fff1d6;
+  --attention-texte: #5c3b00;
+  --danger-fond: #fde8e6;
+  --danger-texte: #8c1d18;
+  --succes-fond: #e3f4e9;
+  --succes-texte: #14532d;
+  --demo-fond: #ffe08a;
+  --demo-texte: #2b1d00;
+  --focus: #0b57d0;
+  color-scheme: light;
+}
+
+/* Thème sombre choisi par l'utilisateur */
+:root[data-theme='sombre'] {
+  --fond: #151820;
+  --surface: #242832;
+  --texte: #f2f4f7;
+  --texte-doux: #b4bac6;
+  --bordure: #3d4455;
+  --accent: #c4f75b;
+  --sur-accent: #151820;
+  --info-fond: #1c3350;
+  --info-texte: #cfe4ff;
+  --attention-fond: #4a3a12;
+  --attention-texte: #ffe6a8;
+  --danger-fond: #4d1f1c;
+  --danger-texte: #ffd2cc;
+  --succes-fond: #173a26;
+  --succes-texte: #c9f2d6;
+  --demo-fond: #ffd54a;
+  --demo-texte: #1f1500;
+  --focus: #8ab4ff;
+  color-scheme: dark;
+}
+
+/* Thème sombre automatique (si l'appareil est en mode sombre et que rien n'est choisi) */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='clair']):not([data-theme='sombre']) {
+    --fond: #151820;
+    --surface: #242832;
+    --texte: #f2f4f7;
+    --texte-doux: #b4bac6;
+    --bordure: #3d4455;
+    --accent: #c4f75b;
+    --sur-accent: #151820;
+    --info-fond: #1c3350;
+    --info-texte: #cfe4ff;
+    --attention-fond: #4a3a12;
+    --attention-texte: #ffe6a8;
+    --danger-fond: #4d1f1c;
+    --danger-texte: #ffd2cc;
+    --succes-fond: #173a26;
+    --succes-texte: #c9f2d6;
+    --demo-fond: #ffd54a;
+    --demo-texte: #1f1500;
+    --focus: #8ab4ff;
+    color-scheme: dark;
+  }
+}
+
+/* Taille du texte choisie par l'utilisateur */
+:root { font-size: 112.5%; }
+:root[data-taille='grande'] { font-size: 125%; }
+:root[data-taille='tres-grande'] { font-size: 143.75%; }
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--fond);
+  color: var(--texte);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+
+h1, h2, h3 { font-weight: 800; line-height: 1.2; margin: 0 0 0.5rem; }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.3rem; }
+h3 { font-size: 1.1rem; }
+p { margin: 0 0 0.75rem; }
+a { color: var(--accent); font-weight: 700; }
+
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.lien-evitement {
+  position: absolute; left: 0.5rem; top: -4rem; background: var(--surface); color: var(--texte);
+  padding: 0.5rem 1rem; border-radius: 0.5rem; z-index: 100; font-weight: 700;
+}
+.lien-evitement:focus { top: 0.5rem; }
+
+.application { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+
+.entete {
+  position: sticky; top: 0; z-index: 10;
+  background: var(--surface); border-bottom: 1px solid var(--bordure);
+  padding: calc(0.6rem + env(safe-area-inset-top)) 1rem 0.6rem;
+  display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem;
+}
+.entete .marque { font-weight: 900; letter-spacing: 0.05em; font-size: 1.1rem; }
+.entete .nom-espace { font-weight: 700; color: var(--texte-doux); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.bandeau-espace {
+  background: var(--demo-fond); color: var(--demo-texte);
+  padding: 0.6rem 1rem; font-weight: 800; border-bottom: 3px solid var(--demo-texte);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem;
+}
+.bandeau-espace .precision { font-weight: 600; flex: 1 1 14rem; }
+.bandeau-espace button { background: var(--demo-texte); color: var(--demo-fond); border-color: var(--demo-texte); min-height: 2.75rem; }
+
+.principal { flex: 1; width: 100%; max-width: 44rem; margin: 0 auto; padding: 1rem 1rem 6rem; }
+
+.navigation {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 10;
+  background: var(--surface); border-top: 1px solid var(--bordure);
+  display: flex; justify-content: center;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.navigation a {
+  flex: 1 1 0; max-width: 14rem; min-height: 3.5rem; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-decoration: none; color: var(--texte-doux); font-weight: 700; font-size: 0.95rem; padding: 0.4rem;
+  border-top: 4px solid transparent;
+}
+.navigation a[aria-current='page'] { color: var(--texte); border-top-color: var(--accent); font-weight: 900; }
+
+.carte {
+  background: var(--surface); border: 1px solid var(--bordure); border-radius: 1rem;
+  padding: 1rem; margin-bottom: 1rem;
+}
+.carte h2, .carte h3 { margin-bottom: 0.4rem; }
+.carte-titre { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.4rem; }
+.carte-titre h2, .carte-titre h3 { margin: 0; }
+
+.pastille {
+  display: inline-flex; align-items: center; gap: 0.3rem; border-radius: 999px; padding: 0.15rem 0.7rem;
+  font-weight: 800; font-size: 0.9rem; border: 2px solid currentColor; white-space: nowrap;
+}
+.pastille.ok { color: var(--succes-texte); background: var(--succes-fond); }
+.pastille.afaire { color: var(--attention-texte); background: var(--attention-fond); }
+.pastille.info { color: var(--info-texte); background: var(--info-fond); }
+
+.alerte { border-radius: 0.75rem; padding: 0.75rem 1rem; margin: 0 0 1rem; border: 2px solid currentColor; font-weight: 600; }
+.alerte.info { background: var(--info-fond); color: var(--info-texte); }
+.alerte.attention { background: var(--attention-fond); color: var(--attention-texte); }
+.alerte.danger { background: var(--danger-fond); color: var(--danger-texte); }
+.alerte.succes { background: var(--succes-fond); color: var(--succes-texte); }
+.alerte strong { font-weight: 900; }
+.alerte ol { margin: 0.5rem 0 0; padding-left: 1.4rem; }
+.alerte li { margin-bottom: 0.4rem; }
+
+.alerte-miseajour {
+  position: sticky; top: 0; z-index: 20; margin: 0; border-radius: 0;
+  display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; justify-content: space-between;
+}
+
+button, .bouton {
+  font: inherit; font-weight: 800; min-height: 3rem; padding: 0.6rem 1.2rem; border-radius: 0.75rem;
+  border: 2px solid var(--accent); background: var(--accent); color: var(--sur-accent);
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; gap: 0.4rem;
+}
+button.secondaire, .bouton.secondaire { background: transparent; color: var(--texte); border-color: var(--bordure); }
+button.danger { background: var(--danger-texte); color: var(--danger-fond); border-color: var(--danger-texte); }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.75rem; }
+
+label { display: block; font-weight: 700; margin-bottom: 0.3rem; }
+input[type='text'], input[type='password'], select {
+  font: inherit; width: 100%; min-height: 3rem; padding: 0.5rem 0.75rem; border-radius: 0.75rem;
+  border: 2px solid var(--bordure); background: var(--fond); color: var(--texte);
+}
+.champ { margin-bottom: 0.9rem; }
+.champ-fichier { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.champ-fichier:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
+label.bouton { display: inline-flex; margin-bottom: 0.4rem; cursor: pointer; }
+.aide { color: var(--texte-doux); font-size: 0.95rem; }
+.case { display: flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; font-weight: 600; }
+.case input { width: 1.4rem; height: 1.4rem; accent-color: var(--accent); }
+
+fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
+legend { font-weight: 800; padding: 0; margin-bottom: 0.4rem; }
+.choix { display: flex; align-items: center; gap: 0.6rem; min-height: 3rem; padding: 0.4rem 0.75rem; border: 2px solid var(--bordure); border-radius: 0.75rem; margin-bottom: 0.5rem; font-weight: 700; cursor: pointer; }
+.choix input { width: 1.4rem; height: 1.4rem; accent-color: var(--accent); }
+.choix.actif { border-color: var(--accent); }
+.choix small { display: block; font-weight: 500; color: var(--texte-doux); }
+
+.gros-chiffre { font-size: 2rem; font-weight: 900; }
+.licence-texte { white-space: pre-wrap; font-size: 0.8rem; max-height: 18rem; overflow: auto; background: var(--fond); padding: 0.75rem; border-radius: 0.5rem; border: 1px solid var(--bordure); }
+details > summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; display: flex; align-items: center; }
+.plein-ecran { min-height: 60vh; display: grid; place-items: center; text-align: center; padding: 1rem; }
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

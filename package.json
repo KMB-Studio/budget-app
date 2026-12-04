@@ -1,0 +1,43 @@
+{
+  "name": "budget-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "KOMBIEN — application de gestion de budget (étape 1 : socle installable et sauvegarde chiffrée)",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "prebuild": "node scripts/generate-licences.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test --trace off",
+    "garde-donnees": "node scripts/check-no-personal-data.mjs",
+    "licences": "node scripts/generate-licences.mjs",
+    "icones": "node scripts/generate-icons.mjs",
+    "verifier": "npm run garde-donnees && npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "dexie": "^4.4.7",
+    "preact": "^11.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^22.20.7",
+    "fake-indexeddb": "^6.2.9",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2",
+    "workbox-build": "^7.4.1",
+    "workbox-core": "^7.4.1",
+    "workbox-precaching": "^7.4.1",
+    "workbox-routing": "^7.4.1",
+    "workbox-strategies": "^7.4.1"
+  }
+}
