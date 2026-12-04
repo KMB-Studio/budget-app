@@ -1,0 +1,10 @@
+{
+  "synthetique": true,
+  "description": "Données entièrement inventées pour les tests. Aucun lien avec des données réelles.",
+  "parametres": [
+    { "cle": "nomAffiche", "valeur": "Foyer Exemple" },
+    { "cle": "exemple-texte", "valeur": "Éléphant à l'œuf — ça coûte 12,34 € (test des accents)" },
+    { "cle": "exemple-liste", "valeur": [1, 2, 3, { "profondeur": { "encore": ["a", "b"] } }] },
+    { "cle": "exemple-vide", "valeur": null }
+  ]
+}
