@@ -1,7 +1,7 @@
 // Réglages généraux de l'application.
-// Le nom « KOMBIEN » est provisoire : il est centralisé ici pour pouvoir le changer facilement.
+// Le nom et le slogan sont dans identite.ts (un seul endroit pour les changer).
 
-export const NOM_APPLICATION = 'KOMBIEN';
+export { NOM_APPLICATION, SLOGAN } from './identite';
 export const VERSION_APPLICATION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0-test';
 
 /** Chemin de base du site publié (« /budget-app/ »). */
@@ -21,3 +21,9 @@ export const JOURS_AVANT_NOUVELLE_PROPOSITION_INSTALLATION = 30;
 
 /** Nombre de jours après lesquels l'accueil rappelle qu'une sauvegarde est conseillée. */
 export const JOURS_RAPPEL_SAUVEGARDE = 30;
+
+/**
+ * Nombre de jours après lesquels une copie de sécurité TEMPORAIRE (interne à l'application) est supprimée.
+ * Valeur provisoire. Elle ne concerne JAMAIS les sauvegardes que l'utilisateur a enregistrées lui-même.
+ */
+export const JOURS_CONSERVATION_COPIES_TEMPORAIRES = 30;

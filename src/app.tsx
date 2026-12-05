@@ -21,6 +21,7 @@ import {
   type TailleTexte,
   type Theme,
 } from './storage/preferences';
+import { purgerCopiesPerimees } from './storage/copies';
 import { ecrireNomAffiche, lireNomAffiche } from './storage/reglages-espace';
 import { ouvrirEspace, ouvrirMeta, type IdEspace } from './storage/spaces';
 import { appliquerApparence } from './ui/apparence';
@@ -64,6 +65,7 @@ export function App({ initial }: { initial: EtatInitial }) {
   const [invitation, setInvitation] = useState<EvenementInstallation | null>(null);
   const [installee, setInstallee] = useState(() => estInstallee());
   const [etatPwa, setEtatPwa] = useState<EtatMiseAJour>({ miseAJourDisponible: false, pretHorsConnexion: false });
+  const [revisionCopies, setRevisionCopies] = useState(0);
   const controleSw = useRef<ControleServiceWorker | null>(null);
   const plateforme = useMemo(() => detecterPlateforme(), []);
 
@@ -86,6 +88,32 @@ export function App({ initial }: { initial: EtatInitial }) {
     return arreter;
   }, []);
 
+  // Nettoyage des copies de sécurité temporaires périmées : à CHAQUE retour dans l'application (réaffichage de la page,
+  // retour au premier plan), pas seulement au démarrage. Une application laissée en arrière-plan ou fermée pendant des
+  // semaines est ainsi nettoyée dès qu'on y revient, sans dépendre d'un minuteur.
+  useEffect(() => {
+    const verifier = (): void => {
+      if (document.visibilityState === 'hidden') {
+        return;
+      }
+      purgerCopiesPerimees(ouvrirMeta())
+        .then((purgees) => {
+          if (purgees.length > 0) {
+            setRevisionCopies((n) => n + 1);
+          }
+        })
+        .catch(() => undefined);
+    };
+    document.addEventListener('visibilitychange', verifier);
+    window.addEventListener('pageshow', verifier);
+    window.addEventListener('focus', verifier);
+    return () => {
+      document.removeEventListener('visibilitychange', verifier);
+      window.removeEventListener('pageshow', verifier);
+      window.removeEventListener('focus', verifier);
+    };
+  }, []);
+
   const base = ouvrirEspace(espace);
   const meta = ouvrirMeta();
 
@@ -101,6 +129,7 @@ export function App({ initial }: { initial: EtatInitial }) {
     installee,
     invitationInstallation: invitation,
     etatPwa,
+    revisionCopies,
     async changerEspace(nouvelEspace) {
       await ecrireEspaceActif(nouvelEspace);
       const [nom, derniere] = await Promise.all([lireNomAffiche(nouvelEspace), lireDerniereSauvegarde(nouvelEspace)]);
@@ -126,7 +155,12 @@ export function App({ initial }: { initial: EtatInitial }) {
       setDerniereSauvegarde(maintenant);
     },
     async rafraichirDonnees() {
-      setNomAffiche(await lireNomAffiche(espace));
+      const [nom, derniere] = await Promise.all([lireNomAffiche(espace), lireDerniereSauvegarde(espace)]);
+      setNomAffiche(nom);
+      setDerniereSauvegarde(derniere);
+    },
+    copiesChangees() {
+      setRevisionCopies((n) => n + 1);
     },
     async lancerInstallation() {
       if (!invitation) {

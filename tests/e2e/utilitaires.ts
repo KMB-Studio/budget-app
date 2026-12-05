@@ -45,3 +45,14 @@ export async function creerEtTelechargerSauvegarde(page: Page, chemin: string): 
   await expect(page.getByText('Fichier enregistré. Gardez-le en lieu sûr.')).toBeVisible();
   return chemin;
 }
+
+/** Restaure un fichier de sauvegarde dans l'espace actif (parcours complet : choix du fichier, mot de passe, confirmation). */
+export async function restaurerDepuisFichier(page: Page, chemin: string, motDePasse: string = MOT_DE_PASSE): Promise<void> {
+  await allerA(page, 'Sauvegarde');
+  await page.locator('#fichier-sauvegarde').setInputFiles(chemin);
+  await page.getByLabel('Mot de passe de cette sauvegarde').fill(motDePasse);
+  await page.getByRole('button', { name: 'Vérifier la sauvegarde' }).click();
+  await expect(page.getByText('Mot de passe correct')).toBeVisible();
+  await page.getByRole('button', { name: 'Remplacer mes données' }).click();
+  await expect(page.getByText('La sauvegarde est restaurée.')).toBeVisible();
+}

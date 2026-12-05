@@ -19,6 +19,8 @@ export interface ContexteApplication {
   installee: boolean;
   invitationInstallation: EvenementInstallation | null;
   etatPwa: EtatMiseAJour;
+  /** Change à chaque ajout, suppression ou nettoyage automatique d'une copie de sécurité temporaire. */
+  revisionCopies: number;
   changerEspace(espace: IdEspace): Promise<void>;
   changerTheme(theme: Theme): Promise<void>;
   changerTailleTexte(taille: TailleTexte): Promise<void>;
@@ -30,6 +32,8 @@ export interface ContexteApplication {
   /** Propose l'invitation d'installation du navigateur (Chrome, Edge, Android). */
   lancerInstallation(): Promise<void>;
   refuserInstallation(): Promise<void>;
+  /** À appeler quand une copie de sécurité temporaire a été créée, utilisée ou supprimée. */
+  copiesChangees(): void;
   appliquerMiseAJour(): void;
 }
 

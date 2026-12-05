@@ -1,143 +1,30 @@
-import { useContext, useEffect, useState } from 'preact/hooks';
-import { creerSauvegarde, type ResultatSauvegarde } from '../../backup/export';
+import { useContext, useState } from 'preact/hooks';
+import { creerSauvegarde } from '../../backup/export';
+import { JOURS_CONSERVATION_COPIES_TEMPORAIRES } from '../../config/app-config';
 import { messagePourUtilisateur } from '../../backup/errors';
-import { EXTENSION_FICHIER, LONGUEUR_MIN_MOT_DE_PASSE, type FichierSauvegarde } from '../../backup/format';
-import {
-  annulerRestauration,
-  dateInstantane,
-  examinerFichier,
-  ouvrirSauvegarde,
-  restaurer,
-  type SauvegardeOuverte,
-} from '../../backup/restore';
+import { EXTENSION_FICHIER, type FichierSauvegarde } from '../../backup/format';
+import { examinerFichier, ouvrirSauvegarde, restaurer, type SauvegardeOuverte } from '../../backup/restore';
 import { fr } from '../../i18n/fr';
 import { ESPACES } from '../../storage/spaces';
 import { Alerte, ChampMotDePasse } from '../composants';
 import { Contexte } from '../contexte';
+import { CopieTemporaire } from '../CopieTemporaire';
 import { formaterDateHeure } from '../dates';
-import { enregistrerFichier } from '../enregistrer-fichier';
+import { decrire, FormulaireSauvegarde } from '../FormulaireSauvegarde';
 
 const TAILLE_MAX_FICHIER = 500 * 1024 * 1024;
-
-/** Résumé lisible : « 12 éléments » (les noms de tables techniques ne sont pas montrés). */
-function decrire(resume: Record<string, number>): string {
-  const total = Object.values(resume).reduce((somme, n) => somme + n, 0);
-  return total === 0 ? fr.sauvegarde.aucunContenu : fr.sauvegarde.elements(total);
-}
 
 function CreerSauvegarde() {
   const ctx = useContext(Contexte)!;
   const t = fr.sauvegarde;
-  const [motDePasse, setMotDePasse] = useState('');
-  const [confirmation, setConfirmation] = useState('');
-  const [afficher, setAfficher] = useState(false);
-  const [enCours, setEnCours] = useState(false);
-  const [erreur, setErreur] = useState<string | null>(null);
-  const [resultat, setResultat] = useState<ResultatSauvegarde | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-
-  const creer = async (evenement: Event): Promise<void> => {
-    evenement.preventDefault();
-    setErreur(null);
-    setMessage(null);
-    setResultat(null);
-    if (motDePasse !== confirmation) {
-      setErreur(t.motsDePasseDifferents);
-      return;
-    }
-    setEnCours(true);
-    try {
-      setResultat(await creerSauvegarde(ctx.base, ctx.espace, motDePasse));
-      setMotDePasse('');
-      setConfirmation('');
-    } catch (e) {
-      setErreur(messagePourUtilisateur(e));
-    } finally {
-      setEnCours(false);
-    }
-  };
-
-  const enregistrer = async (): Promise<void> => {
-    if (!resultat) {
-      return;
-    }
-    setMessage(null);
-    const issue = await enregistrerFichier(resultat.texte, resultat.nomFichier);
-    if (issue === 'enregistre') {
-      await ctx.noterSauvegardeFaite();
-      setMessage(t.enregistreOk);
-    } else {
-      setMessage(t.enregistreAnnule);
-    }
-  };
-
   return (
     <section class="carte" aria-label={t.creerTitre}>
       <h2>{t.creerTitre}</h2>
       <p>{t.introCreer}</p>
-      <Alerte type="attention">
-        <strong>{t.alerteMotDePasse}</strong>
-      </Alerte>
-      <form onSubmit={(e) => void creer(e)}>
-        <div class="champ">
-          <label for="mdp-creation">{t.motDePasse}</label>
-          <ChampMotDePasse
-            id="mdp-creation"
-            valeur={motDePasse}
-            afficher={afficher}
-            autocomplete="new-password"
-            minLength={LONGUEUR_MIN_MOT_DE_PASSE}
-            surChangement={setMotDePasse}
-          />
-        </div>
-        <div class="champ">
-          <label for="mdp-confirmation">{t.confirmation}</label>
-          <ChampMotDePasse
-            id="mdp-confirmation"
-            valeur={confirmation}
-            afficher={afficher}
-            autocomplete="new-password"
-            surChangement={setConfirmation}
-          />
-        </div>
-        <label class="case">
-          <input type="checkbox" checked={afficher} onChange={(e) => setAfficher((e.target as HTMLInputElement).checked)} />
-          {t.afficher}
-        </label>
-        {erreur ? (
-          <Alerte type="danger" role="alert">
-            {erreur}
-          </Alerte>
-        ) : null}
-        <div class="actions">
-          <button type="submit" disabled={enCours}>
-            {t.boutonCreer}
-          </button>
-        </div>
-      </form>
-      {enCours ? (
-        <Alerte type="info" role="status">
-          {t.creationEnCours}
-        </Alerte>
-      ) : null}
-      {resultat ? (
-        <Alerte type="succes" role="status">
-          <p>
-            <strong>{t.pret(resultat.nomFichier)}</strong>
-          </p>
-          <p>{t.contient(decrire(resultat.resume))}</p>
-          <div class="actions">
-            <button type="button" onClick={() => void enregistrer()}>
-              {t.boutonEnregistrer}
-            </button>
-          </div>
-        </Alerte>
-      ) : null}
-      {message ? (
-        <Alerte type="info" role="status">
-          {message}
-        </Alerte>
-      ) : null}
+      <FormulaireSauvegarde
+        creer={(motDePasse) => creerSauvegarde(ctx.base, ctx.espace, motDePasse)}
+        surEnregistre={() => ctx.noterSauvegardeFaite()}
+      />
     </section>
   );
 }
@@ -154,12 +41,7 @@ function RestaurerSauvegarde() {
   const [erreur, setErreur] = useState<string | null>(null);
   const [ouverte, setOuverte] = useState<SauvegardeOuverte | null>(null);
   const [succes, setSucces] = useState<string | null>(null);
-  const [dateCopie, setDateCopie] = useState<string | null>(null);
   const [cleChamp, setCleChamp] = useState(0);
-
-  useEffect(() => {
-    void dateInstantane(ctx.meta, ctx.espace).then(setDateCopie);
-  }, [ctx.meta, ctx.espace, succes]);
 
   const reinitialiser = (): void => {
     setTexteFichier(null);
@@ -219,23 +101,9 @@ function RestaurerSauvegarde() {
     try {
       await restaurer(ctx.base, ctx.meta, ctx.espace, ouverte);
       await ctx.rafraichirDonnees();
+      ctx.copiesChangees();
       reinitialiser();
       setSucces(t.restaureeOk);
-    } catch (e) {
-      setErreur(messagePourUtilisateur(e));
-    } finally {
-      setEnCours(false);
-    }
-  };
-
-  const annuler = async (): Promise<void> => {
-    setErreur(null);
-    setEnCours(true);
-    try {
-      await annulerRestauration(ctx.base, ctx.meta, ctx.espace);
-      await ctx.rafraichirDonnees();
-      setSucces(t.annuleeOk);
-      setDateCopie(null);
     } catch (e) {
       setErreur(messagePourUtilisateur(e));
     } finally {
@@ -328,27 +196,25 @@ function RestaurerSauvegarde() {
         </Alerte>
       ) : null}
 
-      {dateCopie ? (
-        <div>
-          <h3>{t.annulerTitre}</h3>
-          <p>{t.annulerTexte(formaterDateHeure(dateCopie))}</p>
-          <div class="actions">
-            <button type="button" class="secondaire" disabled={enCours} onClick={() => void annuler()}>
-              {t.boutonAnnuler}
-            </button>
-          </div>
-        </div>
-      ) : null}
     </section>
   );
 }
 
 export function Sauvegarde() {
+  const t = fr.sauvegarde;
   return (
     <div>
-      <h1>{fr.sauvegarde.titre}</h1>
+      <h1>{t.titre}</h1>
+      <section class="carte" aria-label={t.deuxFamillesTitre}>
+        <h2>{t.deuxFamillesTitre}</h2>
+        <ul class="liste">
+          <li>{t.familleSauvegardes}</li>
+          <li>{t.familleCopie(JOURS_CONSERVATION_COPIES_TEMPORAIRES)}</li>
+        </ul>
+      </section>
       <CreerSauvegarde />
       <RestaurerSauvegarde />
+      <CopieTemporaire />
     </div>
   );
 }

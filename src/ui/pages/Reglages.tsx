@@ -7,6 +7,7 @@ import { ESPACES, IDS_ESPACES, reinitialiserEspace } from '../../storage/spaces'
 import { Alerte } from '../composants';
 import { Contexte } from '../contexte';
 import { adresseRoute } from '../route';
+import { SuppressionDonnees } from '../SuppressionDonnees';
 
 export function Reglages() {
   const ctx = useContext(Contexte);
@@ -32,6 +33,7 @@ export function Reglages() {
   const effacer = async (): Promise<void> => {
     await reinitialiserEspace(ctx.espace);
     await ctx.rafraichirDonnees();
+    ctx.copiesChangees();
     setConfirmerEffacement(false);
     setMessageEffacement(t.reinitialiserOk);
   };
@@ -128,36 +130,38 @@ export function Reglages() {
         ) : null}
       </section>
 
-      <section class="carte" aria-label={t.reinitialiser}>
-        {infoEspace.estReel ? (
-          <p>{t.reelProtege}</p>
-        ) : confirmerEffacement ? (
-          <div>
-            <Alerte type="attention">
-              <strong>{t.reinitialiserConfirmation(ctx.nomAffiche)}</strong>
-            </Alerte>
+      {infoEspace.estReel ? (
+        <SuppressionDonnees />
+      ) : (
+        <section class="carte" aria-label={t.reinitialiser}>
+          {confirmerEffacement ? (
+            <div>
+              <Alerte type="attention">
+                <strong>{t.reinitialiserConfirmation(ctx.nomAffiche)}</strong>
+              </Alerte>
+              <div class="actions">
+                <button type="button" class="danger" onClick={() => void effacer()}>
+                  {t.reinitialiserOui}
+                </button>
+                <button type="button" class="secondaire" onClick={() => setConfirmerEffacement(false)}>
+                  {t.reinitialiserNon}
+                </button>
+              </div>
+            </div>
+          ) : (
             <div class="actions">
-              <button type="button" class="danger" onClick={() => void effacer()}>
-                {t.reinitialiserOui}
-              </button>
-              <button type="button" class="secondaire" onClick={() => setConfirmerEffacement(false)}>
-                {t.reinitialiserNon}
+              <button type="button" class="secondaire" onClick={() => setConfirmerEffacement(true)}>
+                {t.reinitialiser}
               </button>
             </div>
-          </div>
-        ) : (
-          <div class="actions">
-            <button type="button" class="secondaire" onClick={() => setConfirmerEffacement(true)}>
-              {t.reinitialiser}
-            </button>
-          </div>
-        )}
-        {messageEffacement ? (
-          <Alerte type="succes" role="status">
-            {messageEffacement}
-          </Alerte>
-        ) : null}
-      </section>
+          )}
+          {messageEffacement ? (
+            <Alerte type="succes" role="status">
+              {messageEffacement}
+            </Alerte>
+          ) : null}
+        </section>
+      )}
 
       <section class="carte" aria-label={t.aProposTitre}>
         <h2>{t.aProposTitre}</h2>

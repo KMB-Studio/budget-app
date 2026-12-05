@@ -29,8 +29,8 @@
 :root[data-theme='sombre'] {
   --fond: #151820;
   --surface: #242832;
-  --texte: #f2f4f7;
-  --texte-doux: #b4bac6;
+  --texte: #ffffff;
+  --texte-doux: #c4c8d0;
   --bordure: #3d4455;
   --accent: #c4f75b;
   --sur-accent: #151820;
@@ -53,8 +53,8 @@
   :root:not([data-theme='clair']):not([data-theme='sombre']) {
     --fond: #151820;
     --surface: #242832;
-    --texte: #f2f4f7;
-    --texte-doux: #b4bac6;
+    --texte: #ffffff;
+    --texte-doux: #c4c8d0;
     --bordure: #3d4455;
     --accent: #c4f75b;
     --sur-accent: #151820;
@@ -188,6 +188,14 @@ input[type='text'], input[type='password'], select {
 .champ-fichier:focus-visible + label { outline: 3px solid var(--focus); outline-offset: 2px; }
 label.bouton { display: inline-flex; margin-bottom: 0.4rem; cursor: pointer; }
 .aide { color: var(--texte-doux); font-size: 0.95rem; }
+.slogan { font-size: 1.35rem; font-weight: 800; margin: 0 0 0.6rem; }
+.robustesse { margin: 0.4rem 0 0.2rem; font-weight: 800; }
+.robustesse.trop-court, .robustesse.faible { color: var(--danger-texte); }
+.robustesse.correct { color: var(--attention-texte); }
+.robustesse.solide { color: var(--succes-texte); }
+.liste { margin: 0 0 0.5rem; padding-left: 1.3rem; }
+.liste li { margin-bottom: 0.4rem; }
+.carte-danger { border-color: var(--danger-texte); }
 .case { display: flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; font-weight: 600; }
 .case input { width: 1.4rem; height: 1.4rem; accent-color: var(--accent); }
 

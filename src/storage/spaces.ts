@@ -3,6 +3,7 @@
 // Chaque espace a sa propre base IndexedDB, avec un nom différent.
 
 import { BaseKombien, BaseMeta, NOM_BASE_META } from './db';
+import { avecOperationProtegee } from './operations';
 
 export type IdEspace = 'reel' | 'demo' | 'test';
 
@@ -66,20 +67,68 @@ export function ouvrirMeta(): BaseMeta {
 }
 
 /**
- * Efface toutes les données d'un espace de démonstration ou de test.
- * Le budget réel ne peut jamais être effacé par cette fonction.
+ * Les préférences de l'appareil liées à UN espace portent un nom qui se termine par « :<identifiant> »
+ * (exemple : « derniereSauvegarde:reel »). Cette règle permet de les effacer avec leur espace, et seulement avec lui.
+ */
+export function estPreferenceDeLEspace(cle: string, id: IdEspace): boolean {
+  return cle.endsWith(`:${id}`);
+}
+
+/**
+ * Efface TOUT ce qui appartient à un espace, et rien d'autre :
+ *  1. ses copies de sécurité temporaires (elles contiennent les données à effacer) ;
+ *  2. ses données ;
+ *  3. ses préférences propres (date de dernière sauvegarde…).
+ * Les autres espaces, les réglages communs de l'appareil (thème, taille du texte) et les fichiers de
+ * sauvegarde enregistrés par l'utilisateur ne sont jamais touchés.
+ * Les copies sont supprimées en premier : si l'opération s'arrête en route, il reste au pire des données
+ * (à effacer de nouveau), jamais une copie de données déjà effacées.
+ */
+async function effacerEspace(id: IdEspace): Promise<void> {
+  await avecOperationProtegee(async () => {
+    const meta = ouvrirMeta();
+    await meta.instantanes.delete(id);
+    const base = ouvrirEspace(id);
+    await base.transaction('rw', base.tables, async () => {
+      for (const table of base.tables) {
+        await table.clear();
+      }
+    });
+    const cles = (await meta.preferences.toCollection().primaryKeys()) as string[];
+    await meta.preferences.bulkDelete(cles.filter((cle) => estPreferenceDeLEspace(cle, id)));
+  });
+}
+
+/**
+ * Réinitialise un espace de démonstration ou de test (données, copies temporaires et réglages propres à cet espace).
+ * Le budget réel ne peut jamais être effacé par cette fonction : voir supprimerDonneesReelles.
  */
 export async function reinitialiserEspace(id: IdEspace): Promise<void> {
   if (ESPACES[id].estReel) {
     throw new Error('Le budget réel ne peut pas être réinitialisé depuis cet écran.');
   }
-  const base = ouvrirEspace(id);
-  await base.transaction('rw', base.tables, async () => {
-    for (const table of base.tables) {
-      await table.clear();
-    }
-  });
-  await ouvrirMeta().instantanes.delete(id);
+  await effacerEspace(id);
+}
+
+/** Mot à écrire pour confirmer la suppression volontaire des données du budget réel. */
+export const MOT_CONFIRMATION_SUPPRESSION = 'SUPPRIMER';
+
+/** Vrai si la saisie est exactement le mot demandé (espaces autour et majuscules ignorés). */
+export function confirmationSuppressionValide(saisie: string): boolean {
+  return saisie.trim().toLocaleUpperCase('fr-FR') === MOT_CONFIRMATION_SUPPRESSION;
+}
+
+/**
+ * Suppression VOLONTAIRE des données du budget réel (cahier des charges §15).
+ * Exige la confirmation écrite, même si l'écran l'a déjà demandée : on ne l'appelle jamais « par erreur ».
+ * Efface aussi les copies de sécurité temporaires de cet espace. Ne touche ni aux autres espaces, ni aux
+ * fichiers de sauvegarde enregistrés par l'utilisateur.
+ */
+export async function supprimerDonneesReelles(confirmation: string): Promise<void> {
+  if (!confirmationSuppressionValide(confirmation)) {
+    throw new Error('Confirmation manquante : les données n\'ont pas été supprimées.');
+  }
+  await effacerEspace('reel');
 }
 
 /** Ferme toutes les bases ouvertes (utilisé par les tests). */

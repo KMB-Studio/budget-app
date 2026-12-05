@@ -20,6 +20,9 @@ Noms de dossiers, de fichiers et conventions techniques : en anglais accepté.
 ## Références
 - Décisions : `docs/decisions.md` — Règles financières : `docs/regles-financieres-v1.md` (les corrections C1 à C7 de `docs/decisions.md` priment).
 - Architecture : `docs/architecture.md` — Format des sauvegardes : `docs/format-sauvegarde.md`.
+- Avant d'écrire les règles financières v2 (étape 2) : lire les **points de vigilance** de `docs/decisions.md` (bornes « au moins / au plus » justifiées, trois « restes » bien distingués, jamais de calcul incohérent présenté comme fiable).
+- Copies : les **sauvegardes exportées** de l'utilisateur ne sont **jamais** touchées par l'application ; seules les **copies de sécurité temporaires** internes sont purgées (30 jours).
+- Fiches d'essais : `docs/etape-1-recette.md`, `docs/etape-1-1-recette.md` — signalement de failles : `SECURITY.md`.
 
 ## Commandes
 `npm ci` · `npm run verifier` (contrôle des données, types, tests unitaires) · `npm run test:e2e` (navigateur) · `npm run build` · `npm run dev`.

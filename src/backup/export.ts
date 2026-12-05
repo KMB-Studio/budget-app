@@ -4,7 +4,7 @@ import { VERSION_APPLICATION } from '../config/app-config';
 import type { BaseKombien } from '../storage/db';
 import type { IdEspace } from '../storage/spaces';
 import { chiffrerSauvegarde } from './crypto';
-import { contenuVersTexte, lireContenuEspace, resumer, type ResumeContenu } from './contenu';
+import { contenuVersTexte, lireContenuEspace, resumer, type ContenuClair, type ResumeContenu } from './contenu';
 import { ecrireFichier, nomFichierSauvegarde } from './format';
 
 export interface ResultatSauvegarde {
@@ -27,8 +27,21 @@ export async function creerSauvegarde(
   motDePasse: string,
   options: OptionsSauvegarde = {},
 ): Promise<ResultatSauvegarde> {
+  return creerSauvegardeDepuisContenu(await lireContenuEspace(base), espace, motDePasse, options);
+}
+
+/**
+ * Chiffre un contenu déjà lu. Sert aussi à sauvegarder des données encore à l'ANCIENNE structure,
+ * avant une mise à jour : le fichier porte alors la version de structure de ces données, et sera
+ * mis à niveau à la restauration (voir restore.ts).
+ */
+export async function creerSauvegardeDepuisContenu(
+  contenu: ContenuClair,
+  espace: IdEspace,
+  motDePasse: string,
+  options: OptionsSauvegarde = {},
+): Promise<ResultatSauvegarde> {
   const maintenant = options.maintenant ?? new Date();
-  const contenu = await lireContenuEspace(base);
   const clair = new TextEncoder().encode(contenuVersTexte(contenu));
   const fichier = await chiffrerSauvegarde({
     clair,
