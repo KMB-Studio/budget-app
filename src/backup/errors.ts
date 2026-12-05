@@ -1,5 +1,7 @@
 // Erreurs de sauvegarde et de restauration, avec des messages en français clair.
 
+import { NOM_APPLICATION } from '../config/identite';
+
 export type CodeErreurSauvegarde =
   | 'FICHIER_INVALIDE'
   | 'FORMAT_TROP_RECENT'
@@ -11,15 +13,17 @@ export type CodeErreurSauvegarde =
   | 'DONNEES_INCOHERENTES'
   | 'CHIFFREMENT_INDISPONIBLE'
   | 'RESTAURATION_ECHOUEE'
-  | 'AUCUN_INSTANTANE';
+  | 'AUCUN_INSTANTANE'
+  | 'DONNEES_TROP_RECENTES'
+  | 'MIGRATION_ECHOUEE';
 
 export const MESSAGES_ERREUR: Record<CodeErreurSauvegarde, string> = {
   FICHIER_INVALIDE:
-    'Ce fichier n\'est pas une sauvegarde KOMBIEN valide. Choisissez un fichier se terminant par « .kombien ».',
+    `Ce fichier n'est pas une sauvegarde ${NOM_APPLICATION} valide. Choisissez un fichier se terminant par « .kombien ».`,
   FORMAT_TROP_RECENT:
-    'Cette sauvegarde a été créée par une version plus récente de KOMBIEN. Mettez l\'application à jour, puis réessayez.',
+    `Cette sauvegarde a été créée par une version plus récente de ${NOM_APPLICATION}. Mettez l'application à jour, puis réessayez.`,
   SCHEMA_TROP_RECENT:
-    'Cette sauvegarde contient des données d\'une version plus récente de KOMBIEN. Mettez l\'application à jour, puis réessayez.',
+    `Cette sauvegarde contient des données d'une version plus récente de ${NOM_APPLICATION}. Mettez l'application à jour, puis réessayez.`,
   MOT_DE_PASSE_TROP_COURT: 'Le mot de passe doit contenir au moins 8 caractères.',
   MOT_DE_PASSE_INCORRECT:
     'Mot de passe incorrect, ou fichier abîmé. Vérifiez le mot de passe (majuscules, accents) puis réessayez. Vos données actuelles n\'ont pas été modifiées.',
@@ -32,6 +36,10 @@ export const MESSAGES_ERREUR: Record<CodeErreurSauvegarde, string> = {
   RESTAURATION_ECHOUEE:
     'La restauration a échoué. Vos données actuelles n\'ont pas été modifiées.',
   AUCUN_INSTANTANE: 'Il n\'y a plus de restauration à annuler pour cet espace.',
+  DONNEES_TROP_RECENTES:
+    `Les données de cet appareil ont été enregistrées par une version plus récente de ${NOM_APPLICATION}. Pour les protéger, rien n'a été modifié. Mettez l'application à jour (fermez-la complètement, puis rouvrez-la), puis réessayez.`,
+  MIGRATION_ECHOUEE:
+    'La mise à jour de vos données a échoué. Vos données d\'avant sont conservées telles quelles, et une copie de sécurité temporaire a été faite. Fermez puis rouvrez l\'application pour réessayer.',
 };
 
 export class ErreurSauvegarde extends Error {

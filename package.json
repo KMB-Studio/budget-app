@@ -1,6 +1,6 @@
 {
   "name": "budget-app",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "KOMBIEN — application de gestion de budget (étape 1 : socle installable et sauvegarde chiffrée)",
@@ -26,6 +26,7 @@
     "preact": "^11.2.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.63.0",
     "@preact/preset-vite": "^2.10.6",
     "@types/node": "^22.20.7",

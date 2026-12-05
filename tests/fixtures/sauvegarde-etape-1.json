@@ -1,0 +1,45 @@
+{
+  "synthetique": true,
+  "description": "Sauvegarde chiffrée créée par KOMBIEN version 0.1.0 (étape 1) avec des données INVENTÉES. Elle sert à vérifier que les sauvegardes anciennes restent restaurables après chaque évolution du format ou de la structure des données. Ne jamais la régénérer avec une version plus récente : elle doit rester telle que la version 0.1.0 l'a produite.",
+  "creeAvecVersion": "0.1.0",
+  "espace": "reel",
+  "motDePasseDeTest": "mot-de-passe-etape-un",
+  "contenuAttendu": {
+    "parametres": [
+      {
+        "cle": "binaire",
+        "valeur": {
+          "octets": [
+            9,
+            8,
+            7
+          ]
+        }
+      },
+      {
+        "cle": "date",
+        "valeur": {
+          "date": "2026-12-04T10:00:00.000Z"
+        }
+      },
+      {
+        "cle": "imbrique",
+        "valeur": {
+          "liste": [
+            1,
+            2,
+            {
+              "x": "é"
+            }
+          ],
+          "vide": null
+        }
+      },
+      {
+        "cle": "nomAffiche",
+        "valeur": "Budget de la famille Exemple"
+      }
+    ]
+  },
+  "fichier": "{\n \"format\": \"kombien-sauvegarde\",\n \"versionFormat\": 1,\n \"algorithme\": \"AES-256-GCM\",\n \"derivation\": {\n  \"nom\": \"PBKDF2-HMAC-SHA256\",\n  \"iterations\": 600000,\n  \"sel\": \"iJD4Wj7WsR/nosTKbWHweA==\"\n },\n \"iv\": \"hDLpxA0jV+0gbrQd\",\n \"compression\": \"aucune\",\n \"espace\": \"reel\",\n \"versionSchema\": 1,\n \"versionApplication\": \"0.1.0\",\n \"creeLe\": \"2026-12-04T12:00:00.000Z\",\n \"contenu\": \"xeHXR7IYxfc4iteMHx1tUsup4UQWUDso11DdVekVh+RnL5IwMwg1DsDalkIjlyltxnv2R9PcwmHOg24gV1AAScpYk+PMCaqaDdjeFDBlcW4WoQ2fiQilxZUkqp78EymqGPPCXd6UhbEz0R98NqBjQsZXZ+ODGlQn27cKDauy9PKwEx1IipLxVbU9W2YaihIh0YUsxDtPfJOKkzWzIV5/Wl1lYTRHSpVWZcKRXWUcZqb0VSkO4ZGxpgBPRmYaFp5pDGxR65/JWoYJcQfRAio3q+aGn9sCnHkv1xKuM6VulQdu9LfwZ8JeGuw5ru6Iuj1i6v5J/tnFpVPl/IcIlJJqRbiANX9HBumuhXQDaeo/732OjPyaVz9jTUVYBruyBByfcQ8AmvvR6ak/AeGABgy/O6keMA+5RhguUOFegD0xZFGOllML\"\n}"
+}

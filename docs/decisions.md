@@ -1,6 +1,6 @@
 # Décisions du projet KOMBIEN
 
-Ce document résume les décisions du propriétaire, prises le 4 décembre 2026, et les choix techniques de l'étape 1.
+Ce document résume les décisions du propriétaire (4 et 5 décembre 2026) et les choix techniques des étapes 1 et 1.1.
 En cas de conflit avec `regles-financieres-v1.md`, **les corrections C1 à C7 ci-dessous priment** (la version 2 de ce document de règles les intégrera).
 
 ## Contraintes non négociables
@@ -60,6 +60,54 @@ tests financiers conservés dans le dépôt ; aucun paiement ni Premium en V1.
 | C6 | Bon d'achat / avoir = **moyen de paiement** ; la dépense = montant réellement payé ; retour contre avoir = pas de remboursement ; coupon de réduction = promotion. Aucune erreur de prix liée aux bons d'achat. |
 | C7 | Bilan annuel : deux lectures (**flux de l'année** et **coût net**) **sans double comptage** des remboursements. |
 
+## Décisions du 5 décembre 2026 (vision, étape 1.1 et étape 2)
+
+Le propriétaire a validé le cahier des charges **V1.1** et la feuille de route (documents de l'étape 1 hors dépôt). Il **n'ajoute plus de nouvelle fonctionnalité pour
+le moment** : on se concentre sur la réalisation, une étape à la fois.
+
+| Id | Décision |
+| --- | --- |
+| a | Faire l'**étape 1.1** (corrections) avant l'étape 2. Elle est **autorisée seule** ; l'étape 2 attend une validation explicite. |
+| b | Étape 2 en quatre temps (2.0, 2A, 2B, 2C). |
+| c | Premier essai du scanner de tickets sur **8 tickets** : c'est un **premier essai seulement** ; la validation définitive attend des tests plus importants. |
+| d | Purge automatique après **30 jours** (durée provisoire) des **copies de sécurité temporaires internes uniquement**. **Jamais** les sauvegardes exportées par l'utilisateur. |
+| e | Format de sauvegarde **v2** (clé de secours) après l'étape 3. Les fichiers v1 restent restaurables. |
+| f | Outil de test d'accessibilité **axe-core** autorisé (test uniquement, licence MPL-2.0, non livré dans l'application). |
+| g | **OUI** : le cahier peut demander une **tranche d'âge large** et une **situation en grandes catégories**, facultatives ; jamais l'âge exact, l'employeur, la profession ni l'état civil. |
+| h | Découper l'étape 3 en 3A (questionnaire et profil) et 3B (Accueil, Budget, Ajouter) : **reporté à la fin de l'étape 2**. |
+
+Vision : une seule application pour tous les âges (aucun mode « Jeune » séparé, aucune restriction liée à l'âge), trois profils d'usage
+(sait faire ses comptes / ne sait pas / n'a pas envie), accompagnement adaptable et modifiable, jamais de pression, KOMBIEN fait les calculs sans connexion bancaire.
+Les règles pour les mineurs (CNIL : consentement d'un parent sous 15 ans) sont à **faire vérifier avant** toute création de comptes ou commercialisation.
+
+### Ce que l'étape 1.1 applique (version 0.1.1)
+
+- **Deux familles de copies, jamais mélangées** : « Mes sauvegardes » = fichiers exportés par l'utilisateur, **jamais lus, déplacés ni supprimés** par l'application ;
+  « Copies de sécurité temporaires » = copies internes non chiffrées, visibles dans l'application, supprimables à tout moment, purgées au bout de 30 jours.
+- **Purge vérifiée au retour dans l'application**, même après une très longue fermeture : au démarrage, puis à chaque retour au premier plan.
+  Une copie datée du futur (horloge de l'appareil déréglée) n'est pas purgée ; une copie dont la date est illisible l'est.
+- **Suppression volontaire des données réelles** : mot à saisir (« SUPPRIMER »), sauvegarde conseillée avant, et **les copies internes contenant ces données sont supprimées aussi**.
+  Les sauvegardes exportées ne sont pas touchées. Les réglages de l'appareil (thème, taille du texte) sont conservés.
+- **Réinitialiser un espace n'affecte jamais les autres espaces** (ni leurs données, ni leurs copies, ni leurs préférences).
+- **Aucune perte de données lors des mises à jour** : avant toute migration de la structure, copie de sécurité temporaire ; migration « tout ou rien » ;
+  données plus récentes que l'application refusées sans rien modifier ; retour aux données d'avant la mise à jour proposé.
+- **Compatibilité des anciennes sauvegardes** : une vraie sauvegarde de la version 0.1.0 (données inventées, `tests/fixtures/sauvegarde-etape-1.json`)
+  doit rester restaurable après chaque évolution. Ne jamais la régénérer avec une version plus récente.
+- **Identité** (nom, slogan, couleurs de fond) à un seul endroit : `src/config/identite.ts`.
+- **Mode sombre** conforme au cahier ; contrôle d'accessibilité automatique (axe-core) dans les tests navigateur.
+- **Indicateur de robustesse du mot de passe** : une indication seulement, jamais bloquante au-delà de 8 caractères.
+- **Hygiène GitHub** : `SECURITY.md` (signalement privé), Dependabot (propose seulement), `npm audit` de la production dans la CI.
+
+### Points de vigilance à respecter pour les règles financières v2 (étape 2)
+
+Demandés par le propriétaire le 5 décembre 2026 ; à vérifier **lors de la rédaction** des règles v2, puis par les tests de l'étape 2 :
+
+1. **Bornes « au moins » et « au plus »** : chaque borne doit être **réellement justifiée par les données connues**. Sans justification, pas de borne (voir aussi C3).
+2. **Trois montants à bien distinguer** à l'écran et dans les règles : **l'argent restant**, **le reste libre après les budgets réservés** et **le reste prévisionnel**,
+   pour que l'utilisateur comprenne ce qu'il peut réellement dépenser.
+3. **Ne jamais présenter un calcul incohérent comme un montant fiable** : afficher « calcul partiel » ou « informations insuffisantes » (certain / probable / insuffisant).
+4. **Compatibilité des anciennes sauvegardes** conservée à chaque évolution de la structure ou du format.
+
 ## Choix techniques de l'étape 1
 
 | Sujet | Choix | Raison |
@@ -83,4 +131,4 @@ tests financiers conservés dans le dépôt ; aucun paiement ni Premium en V1.
 - **Alertes `npm audit`** : 4 alertes de gravité « modérée » concernent `glob` et `minimatch`, utilisés uniquement par l'outil de construction
   (`workbox-build`). Ils ne sont **pas** livrés dans l'application et ne traitent aucune donnée de l'utilisateur.
 - **Icône** : provisoire (un « K » vert sur fond sombre), à remplacer par l'identité visuelle définitive (`npm run icones`).
-- **Nom « KOMBIEN »** : provisoire ; centralisé dans `src/config/app-config.ts` et `index.html`/`vite.config.ts`.
+- **Nom « KOMBIEN » et slogan** : provisoires ; centralisés dans `src/config/identite.ts` (repris automatiquement par `index.html`, le manifeste et les textes de l'application).

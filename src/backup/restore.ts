@@ -4,6 +4,7 @@
 
 import type { BaseKombien, BaseMeta } from '../storage/db';
 import { migrerDonnees, MIGRATIONS_DONNEES, VERSION_SCHEMA_ACTUELLE, type MigrationDonnees, type TablesDonnees } from '../storage/migrations';
+import { avecOperationProtegee } from '../storage/operations';
 import { ESPACES, type IdEspace } from '../storage/spaces';
 import { dechiffrerSauvegarde } from './crypto';
 import {
@@ -105,12 +106,23 @@ export interface ResultatRestauration {
  * Étape 3 : restaurer. Fait d'abord une copie de sécurité de l'espace actuel (conservée sur
  * l'appareil), puis remplace les données. En cas de problème, rien n'est modifié.
  */
-export async function restaurer(
+export function restaurer(
   base: BaseKombien,
   meta: BaseMeta,
   espace: IdEspace,
   ouverte: SauvegardeOuverte,
   maintenant: Date = new Date(),
+): Promise<ResultatRestauration> {
+  // Déclarée « en cours » : le nettoyage automatique des copies temporaires ne peut pas s'y glisser.
+  return avecOperationProtegee(() => restaurerProtegee(base, meta, espace, ouverte, maintenant));
+}
+
+async function restaurerProtegee(
+  base: BaseKombien,
+  meta: BaseMeta,
+  espace: IdEspace,
+  ouverte: SauvegardeOuverte,
+  maintenant: Date,
 ): Promise<ResultatRestauration> {
   const avant = await lireContenuEspace(base);
   // La copie de sécurité est écrite AVANT le remplacement : même en cas d'arrêt brutal, on pourra annuler.
@@ -119,6 +131,7 @@ export async function restaurer(
     espace,
     creeLe: maintenant.toISOString(),
     contenu: contenuVersTexte(avant),
+    motif: 'restauration',
   });
   try {
     await remplacerContenu(base, ouverte.tables);
@@ -141,7 +154,11 @@ export async function dateInstantane(meta: BaseMeta, espace: IdEspace): Promise<
 }
 
 /** Annule la dernière restauration en remettant les données d'avant. */
-export async function annulerRestauration(base: BaseKombien, meta: BaseMeta, espace: IdEspace): Promise<void> {
+export function annulerRestauration(base: BaseKombien, meta: BaseMeta, espace: IdEspace): Promise<void> {
+  return avecOperationProtegee(() => annulerRestaurationProtegee(base, meta, espace));
+}
+
+async function annulerRestaurationProtegee(base: BaseKombien, meta: BaseMeta, espace: IdEspace): Promise<void> {
   const ligne = await meta.instantanes.get(espace);
   if (!ligne) {
     throw new ErreurSauvegarde('AUCUN_INSTANTANE');

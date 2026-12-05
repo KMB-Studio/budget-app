@@ -29,11 +29,12 @@ test.describe('espaces de données', () => {
     await expect(page.getByTestId('bandeau-espace')).toContainText('ESPACE DE TEST');
   });
 
-  test('on peut effacer la démonstration, jamais le budget réel', async ({ page }) => {
+  test('on peut effacer la démonstration d\'un clic confirmé ; le budget réel n\'a pas ce bouton rapide', async ({ page }) => {
     await ouvrirAccueil(page);
     await allerA(page, 'Réglages');
-    await expect(page.getByText('Les données de « Mon budget » ne peuvent pas être effacées depuis cet écran.')).toBeVisible();
+    // « Mon budget » ne s'efface que par la suppression volontaire, plus protégée (voir etape-1-1.spec.ts).
     await expect(page.getByRole('button', { name: 'Effacer les données de cet espace' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Supprimer toutes mes données…' })).toBeVisible();
 
     await choisirEspace(page, 'Démonstration');
     await nommerEspace(page, 'Ma démo à effacer');

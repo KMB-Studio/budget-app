@@ -1,5 +1,6 @@
 // Contenu en clair d'un espace (avant chiffrement / après déchiffrement).
 
+import type Dexie from 'dexie';
 import type { BaseKombien } from '../storage/db';
 import { VERSION_SCHEMA_ACTUELLE, type TablesDonnees } from '../storage/migrations';
 import { ErreurSauvegarde } from './errors';
@@ -21,8 +22,11 @@ export function resumer(tables: Record<string, unknown[]>): ResumeContenu {
   return resume;
 }
 
-/** Lit toutes les tables d'un espace en une seule lecture cohérente (aucune modification en cours de route). */
-export async function lireContenuEspace(base: BaseKombien): Promise<ContenuClair> {
+/**
+ * Lit toutes les tables d'une base en une seule lecture cohérente (aucune modification en cours de route).
+ * `versionSchema` est la version de structure de la base lue (elle peut être plus ancienne que celle de l'application).
+ */
+export async function lireContenuBase(base: Dexie, versionSchema: number): Promise<ContenuClair> {
   const tables: Record<string, ValeurJson[]> = {};
   const lignesParTable = await base.transaction('r', base.tables, async () => {
     const lues: Record<string, unknown[]> = {};
@@ -38,7 +42,12 @@ export async function lireContenuEspace(base: BaseKombien): Promise<ContenuClair
     }
     tables[nom] = encodees;
   }
-  return { versionSchema: VERSION_SCHEMA_ACTUELLE, tables };
+  return { versionSchema, tables };
+}
+
+/** Lit toutes les tables d'un espace (structure à jour). */
+export async function lireContenuEspace(base: BaseKombien): Promise<ContenuClair> {
+  return lireContenuBase(base, VERSION_SCHEMA_ACTUELLE);
 }
 
 export function contenuVersTexte(contenu: ContenuClair): string {

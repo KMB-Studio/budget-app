@@ -2,6 +2,13 @@ import { readFileSync } from 'node:fs';
 import preact from '@preact/preset-vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig, type Plugin } from 'vitest/config';
+import {
+  COULEUR_FOND_CLAIR,
+  COULEUR_FOND_SOMBRE,
+  DESCRIPTION,
+  NOM_APPLICATION,
+  NOM_COMPLET,
+} from './src/config/identite.ts';
 
 const paquet = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')) as {
   version: string;
@@ -29,6 +36,22 @@ const POLITIQUE_SECURITE = [
   "form-action 'self'",
 ].join('; ');
 
+// Remplace les repères « %NOM_APPLICATION% »… de index.html par les valeurs de src/config/identite.ts.
+const identite: Plugin = {
+  name: 'kombien-identite',
+  transformIndexHtml: {
+    order: 'pre',
+    handler(html) {
+      return html
+        .replaceAll('%NOM_COMPLET%', NOM_COMPLET)
+        .replaceAll('%NOM_APPLICATION%', NOM_APPLICATION)
+        .replaceAll('%DESCRIPTION%', DESCRIPTION)
+        .replaceAll('%COULEUR_FOND_CLAIR%', COULEUR_FOND_CLAIR)
+        .replaceAll('%COULEUR_FOND_SOMBRE%', COULEUR_FOND_SOMBRE);
+    },
+  },
+};
+
 const politiqueSecurite: Plugin = {
   name: 'kombien-politique-securite',
   apply: 'build',
@@ -48,6 +71,7 @@ export default defineConfig({
   },
   plugins: [
     preact(),
+    identite,
     politiqueSecurite,
     VitePWA({
       strategies: 'injectManifest',
@@ -60,17 +84,17 @@ export default defineConfig({
       },
       manifest: {
         id: BASE,
-        name: 'KOMBIEN — gestion de budget',
-        short_name: 'KOMBIEN',
-        description: 'Gérez votre budget simplement, sur votre appareil, sans compte et sans lien avec votre banque.',
+        name: NOM_COMPLET,
+        short_name: NOM_APPLICATION,
+        description: DESCRIPTION,
         lang: 'fr',
         dir: 'ltr',
         start_url: BASE,
         scope: BASE,
         display: 'standalone',
         orientation: 'any',
-        background_color: '#151820',
-        theme_color: '#151820',
+        background_color: COULEUR_FOND_SOMBRE,
+        theme_color: COULEUR_FOND_SOMBRE,
         categories: ['finance', 'productivity'],
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },

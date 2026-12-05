@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from 'preact/hooks';
-import { JOURS_RAPPEL_SAUVEGARDE, VERSION_APPLICATION } from '../../config/app-config';
+import { JOURS_RAPPEL_SAUVEGARDE, SLOGAN, VERSION_APPLICATION } from '../../config/app-config';
 import { fr } from '../../i18n/fr';
 import { demanderStockageDurable, formaterTaille, lireEtatStockage, type EtatStockage } from '../../platform/capabilities';
 import { Alerte, Carte, type StatutCarte } from '../composants';
@@ -79,6 +79,7 @@ export function Accueil() {
       <h1>{t.titre}</h1>
       <section class="carte" aria-label={t.bienvenueTitre}>
         <h2>{t.bienvenueTitre}</h2>
+        <p class="slogan" data-testid="slogan">{SLOGAN}</p>
         <p>{t.bienvenueTexte}</p>
       </section>
 

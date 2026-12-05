@@ -1,0 +1,31 @@
+# Dependabot : il ne fait que PROPOSER des pull requests de mise à jour des dépendances.
+# Aucune n'est fusionnée automatiquement : le propriétaire relit, vérifie que les contrôles sont verts, puis décide.
+# Les propositions sont groupées (une seule pull request pour les mises à jour mineures et correctifs) et limitées en nombre.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "Dépendances"
+    groups:
+      mises-a-jour-mineures:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "Dépendances (CI)"
+    groups:
+      actions-github:
+        patterns:
+          - "*"

@@ -1,6 +1,6 @@
 # Format du fichier de sauvegarde « .kombien »
 
-Version du format : **1**. Nom de fichier proposé : `budget-<espace>-AAAA-MM-JJ.kombien`
+Version du format : **1** (inchangée par l'étape 1.1 ; la version 2, avec clé de secours, est prévue après l'étape 3 et lira toujours les fichiers de la version 1). Nom de fichier proposé : `budget-<espace>-AAAA-MM-JJ.kombien`
 (par exemple `budget-reel-2026-12-04.kombien`, date du calendrier local de l'utilisateur).
 
 ## Principe
@@ -56,8 +56,23 @@ dates invalides, fonctions) font **échouer** la sauvegarde plutôt que d'être 
 4. Itérations acceptées entre 1 000 et 10 000 000 (protège contre un fichier piégé qui bloquerait l'appareil).
 5. Mauvais mot de passe, fichier abîmé ou en-tête modifié : **même message** (« Mot de passe incorrect, ou fichier abîmé »).
 6. Les données des anciennes structures sont mises à niveau par les migrations (`src/storage/migrations/`).
-7. Avant tout remplacement : **copie de sécurité** conservée sur l'appareil, **écriture « tout ou rien »** (une seule transaction),
-   et possibilité d'**annuler la restauration**.
+7. Avant tout remplacement : **copie de sécurité temporaire** conservée sur l'appareil (30 jours, voir ci-dessous), **écriture « tout ou rien »**
+   (une seule transaction), et possibilité d'**annuler la restauration**.
+
+## Compatibilité des anciennes sauvegardes
+
+**Toute sauvegarde créée par une version précédente doit rester restaurable.** Le test `tests/unit/compatibilite-sauvegardes.test.ts` restaure une
+**vraie** sauvegarde de la version 0.1.0 (`tests/fixtures/sauvegarde-etape-1.json`, données inventées, conservée telle que la version 0.1.0 l'a produite)
+et vérifie que toutes ses valeurs reviennent (texte, date, données binaires, listes). Les fichiers `.kombien` réels sont interdits dans le dépôt (contrôle des
+données personnelles) : le jeu d'essai est donc un fichier JSON marqué `"synthetique": true`. Ne jamais le régénérer avec une version plus récente.
+
+## Sauvegardes exportées et copies temporaires
+
+- Les **sauvegardes exportées** (fichiers `.kombien`) appartiennent à l'utilisateur : l'application les crée, ne les relit que si l'utilisateur les choisit,
+  et ne les supprime **jamais**. Aucune purge automatique ne les concerne.
+- Les **copies de sécurité temporaires** sont des copies **internes** (non chiffrées, dans l'appareil) faites avant une restauration ou une mise à jour de structure.
+  Elles sont visibles dans l'écran « Sauvegarde », supprimables à tout moment, et supprimées automatiquement après 30 jours (durée provisoire).
+- La suppression volontaire des données réelles supprime aussi la copie temporaire de cet espace, mais **jamais** les fichiers exportés.
 
 ## Mot de passe oublié
 

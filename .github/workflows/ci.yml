@@ -35,6 +35,10 @@ jobs:
       - name: Contrôler l'absence de données personnelles
         run: npm run garde-donnees
 
+      - name: Contrôler les alertes de sécurité des composants livrés
+        # Seuls les composants qui partent dans l'application sont contrôlés (pas les outils de construction).
+        run: npm audit --omit=dev --audit-level=moderate
+
       - name: Vérifier les types
         run: npm run typecheck
 

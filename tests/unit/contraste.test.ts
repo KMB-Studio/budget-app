@@ -69,3 +69,25 @@ describe('contrastes des couleurs (WCAG AA)', () => {
     expect(variables(bloc(THEMES[2]![1]))).toEqual(variables(bloc(THEMES[1]![1])));
   });
 });
+
+// Palette du cahier des charges (§14) : les couleurs de référence doivent être respectées exactement.
+describe('palette du cahier des charges (§14)', () => {
+  it('mode sombre : fond #151820, cartes #242832, accent vert citron #C4F75B, texte blanc, secondaire #C4C8D0', () => {
+    for (const debut of [THEMES[1]![1], THEMES[2]![1]]) {
+      const v = variables(bloc(debut));
+      expect(v['fond']).toBe('#151820');
+      expect(v['surface']).toBe('#242832');
+      expect(v['accent']).toBe('#c4f75b');
+      expect(v['texte']).toBe('#ffffff');
+      expect(v['texte-doux']).toBe('#c4c8d0');
+    }
+  });
+
+  it('mode clair : fond #F5F7F9, cartes blanches, vert foncé #277548, texte sombre', () => {
+    const v = variables(bloc(THEMES[0]![1]));
+    expect(v['fond']).toBe('#f5f7f9');
+    expect(v['surface']).toBe('#ffffff');
+    expect(v['accent']).toBe('#277548');
+    expect(rapport(v['texte']!, v['fond']!)).toBeGreaterThan(10);
+  });
+});
