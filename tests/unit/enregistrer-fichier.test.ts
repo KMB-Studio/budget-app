@@ -7,6 +7,7 @@ import {
   type MoyensDisponibles,
 } from '../../src/ui/enregistrer-fichier';
 import { lireJournal, viderJournal } from '../../src/platform/depannage';
+import { lireDernierPartage } from '../../src/storage/preferences';
 
 const NOM = 'KOMBIEN-06-12-26-14h30.kombien';
 
@@ -53,9 +54,17 @@ describe('choix du chemin d\'enregistrement', () => {
     expect(choisirMoyen('sauvegarder', dispo(false, true), 'android')).toBe('telechargement');
   });
 
-  it('transférer : feuille de partage si elle accepte le fichier, sinon téléchargement', () => {
-    expect(choisirMoyen('transferer', dispo(true, true), 'android')).toBe('partage');
-    expect(choisirMoyen('transferer', dispo(true, false), 'ordinateur')).toBe('telechargement');
+  it('transférer sur iPhone et iPad : feuille de partage si le navigateur l\'accepte, sinon téléchargement', () => {
+    expect(choisirMoyen('transferer', dispo(false, true), 'ios')).toBe('partage');
+    expect(choisirMoyen('transferer', dispo(false, false), 'ios')).toBe('telechargement');
+  });
+
+  it('transférer sur Android et ordinateur : toujours le téléchargement guidé, même si canShare() répond « oui » (Chrome refuse ensuite ce type de fichier)', () => {
+    for (const plateforme of ['android', 'ordinateur'] as const) {
+      expect(choisirMoyen('transferer', dispo(true, true), plateforme)).toBe('telechargement');
+      expect(choisirMoyen('transferer', dispo(false, true), plateforme)).toBe('telechargement');
+      expect(choisirMoyen('transferer', dispo(false, false), plateforme)).toBe('telechargement');
+    }
   });
 
   it('détecte ce que sait faire l\'appareil', () => {
@@ -120,6 +129,24 @@ describe('enregistrement', () => {
       expect(suivi.clics).toBe(1);
       vi.unstubAllGlobals();
     }
+  });
+
+  it('retient le résultat d\'un partage réel pour les informations de dépannage, sans donnée personnelle', async () => {
+    installerNavigateur({ canShare: true, share: async () => { throw erreur('NotAllowedError'); } });
+    await enregistrerFichier(creerFichier('contenu secret', NOM), 'partage');
+    await vi.waitFor(async () => {
+      const dernier = await lireDernierPartage();
+      expect(dernier).toMatchObject({ nature: 'sauvegarde', resultat: 'refuse', erreur: 'NotAllowedError' });
+      expect(JSON.stringify(dernier)).not.toContain('contenu secret');
+      expect(JSON.stringify(dernier)).not.toContain(NOM);
+    });
+  });
+
+  it('un téléchargement ou une fenêtre « Enregistrer sous » ne comptent pas comme un partage', async () => {
+    installerNavigateur({});
+    await enregistrerFichier(creerFichier('x', NOM), 'telechargement');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await lireDernierPartage()).toBeNull();
   });
 
   it('téléchargement : un seul clic sur le lien, avec le bon nom, issue « lancé » (jamais « enregistré »)', async () => {

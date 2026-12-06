@@ -21,6 +21,7 @@ const CLES = {
   rappelReporteJusqua: (espace: IdEspace) => `rappelReporteJusqua:${espace}`,
   rappelFrequenceJours: 'rappelFrequenceJours',
   applicationInstalleeVue: 'applicationInstalleeVue',
+  dernierPartage: 'dernierPartage',
 } as const;
 
 async function lire(cle: string): Promise<unknown> {
@@ -103,6 +104,48 @@ export async function lireDernierFichier(espace: IdEspace): Promise<DernierFichi
 
 export async function ecrireDernierFichier(espace: IdEspace, fichier: DernierFichier): Promise<void> {
   await ecrire(CLES.dernierFichier(espace), { nom: fichier.nom, moyen: fichier.moyen });
+}
+
+/**
+ * Résultat du dernier partage RÉEL tenté par le navigateur (feuille de partage). Sert uniquement aux informations de dépannage.
+ * Aucune donnée personnelle : ni nom de fichier, ni contenu, ni application choisie.
+ */
+export interface DernierPartage {
+  /** Date (ISO) de l'essai. */
+  date: string;
+  /** « sauvegarde » : un vrai fichier de sauvegarde (iPhone) ; « essai-texte » : l'essai technique des informations de dépannage. */
+  nature: 'sauvegarde' | 'essai-texte';
+  resultat: 'reussi' | 'annule' | 'refuse';
+  /** Nom de l'erreur du navigateur (par exemple NotAllowedError), si le partage a été refusé. */
+  erreur: string | null;
+  dureeMs: number;
+}
+
+export async function lireDernierPartage(): Promise<DernierPartage | null> {
+  const valeur = await lire(CLES.dernierPartage);
+  if (valeur === null || typeof valeur !== 'object') {
+    return null;
+  }
+  const { date, nature, resultat, erreur, dureeMs } = valeur as Record<string, unknown>;
+  if (
+    typeof date !== 'string' ||
+    (nature !== 'sauvegarde' && nature !== 'essai-texte') ||
+    (resultat !== 'reussi' && resultat !== 'annule' && resultat !== 'refuse') ||
+    typeof dureeMs !== 'number'
+  ) {
+    return null;
+  }
+  return { date, nature, resultat, erreur: typeof erreur === 'string' ? erreur : null, dureeMs };
+}
+
+export async function ecrireDernierPartage(partage: DernierPartage): Promise<void> {
+  await ecrire(CLES.dernierPartage, {
+    date: partage.date,
+    nature: partage.nature,
+    resultat: partage.resultat,
+    erreur: partage.erreur,
+    dureeMs: partage.dureeMs,
+  });
 }
 
 /** Fréquence des rappels de sauvegarde (réglage de l'appareil) : 7, 15 ou 30 jours, 0 = pas de rappel. 15 par défaut. */

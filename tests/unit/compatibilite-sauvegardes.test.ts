@@ -59,7 +59,7 @@ describe('compatibilité avec les anciennes sauvegardes', () => {
   });
 });
 
-// Une sauvegarde de la version 0.1.1, créée avant la simplification des sauvegardes (étape 1.2A) : ni le nouveau nom de fichier,
+// Une sauvegarde PRODUITE PAR LE CODE de la version 0.1.1 (avant la simplification des sauvegardes de l'étape 1.2A) : ni le nouveau nom de fichier,
 // ni le nouveau parcours ne changent le format. Le nom du fichier n'est jamais lu à la restauration.
 interface Fixture011 {
   creeAvecVersion: string;
@@ -80,8 +80,17 @@ describe('compatibilité avec les sauvegardes de la version 0.1.1', () => {
     const ouverte = await ouvrirSauvegarde(fichier, fixture011.motDePasseDeTest, ouvrirEspace('reel'));
     await restaurer(ouvrirEspace('reel'), ouvrirMeta(), 'reel', ouverte);
     const lignes = await ouvrirEspace('reel').parametres.orderBy('cle').toArray();
-    expect(lignes.map((l) => l.cle)).toEqual(['liste', 'nomAffiche']);
-    expect(lignes.find((l) => l.cle === 'nomAffiche')?.valeur).toBe('Budget de test Exemple');
-    expect(lignes.find((l) => l.cle === 'liste')?.valeur).toEqual([1, 2, { x: 'é' }]);
+    expect(lignes.map((l) => l.cle)).toEqual(['date', 'nomAffiche']);
+    expect(lignes.find((l) => l.cle === 'nomAffiche')?.valeur).toBe('Budget Exemple Réel 0.1.1');
+    expect(lignes.find((l) => l.cle === 'date')?.valeur).toEqual(new Date('2026-12-05T10:00:00.000Z'));
+  });
+
+  it('refuse un mauvais mot de passe sans toucher aux données, et ne contient rien de lisible en clair', async () => {
+    await ouvrirEspace('reel').parametres.put({ cle: 'a-garder', valeur: 1 });
+    expect(fixture011.fichier).not.toContain('Budget Exemple');
+    await expect(
+      ouvrirSauvegarde(examinerFichier(fixture011.fichier, 'reel'), 'mauvais-mot-de-passe', ouvrirEspace('reel')),
+    ).rejects.toMatchObject({ code: 'MOT_DE_PASSE_INCORRECT' });
+    expect(await ouvrirEspace('reel').parametres.count()).toBe(1);
   });
 });

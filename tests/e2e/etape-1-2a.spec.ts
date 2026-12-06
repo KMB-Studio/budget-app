@@ -209,6 +209,26 @@ test.describe('sauvegarder sur iPhone ou iPad (feuille de partage)', () => {
   });
 });
 
+test.describe('transférer depuis un iPhone ou un iPad (feuille de partage, non testé sur un vrai appareil)', () => {
+  test.use({
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+  });
+
+  test('propose « Envoyer le fichier » quand le partage est accepté ; un refus retombe sur le téléchargement', async ({ page }) => {
+    await ouvrirAccueil(page);
+    await nommerEspace(page, 'Budget exemple');
+    await sansFenetreEnregistrerSous(page);
+    await ouvrirAction(page, 'Transférer mes données');
+    await simulerPartage(page, 'refuse');
+    await saisirMotDePasseEtCreer(page);
+    const attente = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Envoyer le fichier' }).click();
+    await attente;
+    await expect(page.getByText(/Le téléchargement de « .* » est lancé\./)).toBeVisible();
+  });
+});
+
 test.describe('transférer mes données', () => {
   test('sans partage possible : étapes claires, téléchargement, et ce n\'est PAS compté comme une sauvegarde', async ({ page }) => {
     await ouvrirAccueil(page);
@@ -226,17 +246,23 @@ test.describe('transférer mes données', () => {
     await expect(page.getByRole('region', { name: 'Sauvegarde' })).not.toContainText('Dernière sauvegarde');
   });
 
-  test('avec la feuille de partage : « Envoyer le fichier » ; un refus retombe sur le téléchargement', async ({ page }) => {
+  test('même si le navigateur annonce que le partage est possible (Chrome le fait à tort), on propose le téléchargement guidé et on ne tente pas le partage', async ({ page }) => {
     await ouvrirAccueil(page);
     await nommerEspace(page, 'Budget exemple');
     await sansFenetreEnregistrerSous(page);
     await ouvrirAction(page, 'Transférer mes données');
     await simulerPartage(page, 'refuse');
     await saisirMotDePasseEtCreer(page);
+    await expect(page.getByRole('button', { name: 'Envoyer le fichier' })).toHaveCount(0);
+    await expect(page.getByText('Envoyez-le vous-même : dans WhatsApp', { exact: false })).toBeVisible();
+    await expect(page.getByText('Une feuille s\'ouvre', { exact: false })).toHaveCount(0);
     const attente = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Envoyer le fichier' }).click();
+    await page.getByRole('button', { name: 'Télécharger le fichier' }).click();
     await attente;
     await expect(page.getByText(/Le téléchargement de « .* » est lancé\./)).toBeVisible();
+    // Aucun partage n'a été tenté.
+    const partages = await page.evaluate(() => (window as unknown as { __partages: unknown[] }).__partages);
+    expect(partages).toHaveLength(0);
   });
 
   test('un fichier de transfert est récupérable sur un appareil vierge (essai automatique, pas une preuve sur vrais appareils)', async ({ browser, page }) => {

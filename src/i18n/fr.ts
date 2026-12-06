@@ -277,6 +277,13 @@ export const fr = {
     depannageCopieImpossible: 'La copie automatique n\'a pas fonctionné : sélectionnez le texte ci-dessus et copiez-le.',
     depannageVider: 'Effacer ce journal',
     depannageCalcul: 'Calcul en cours…',
+    essaiPartageTitre: 'Essai du partage',
+    essaiPartageTexte:
+      'Ouvre la feuille de partage de votre appareil avec un tout petit fichier texte, sans aucune donnée. Rien n\'est envoyé si vous fermez la feuille. C\'est un essai technique pour comprendre ce que votre navigateur accepte : il ne sert pas à transférer vos données.',
+    essaiPartageBouton: 'Essayer le partage d\'un fichier texte',
+    essaiPartageReussi: 'Partage réussi : la feuille s\'est ouverte et un choix a été fait.',
+    essaiPartageAnnule: 'Partage annulé : la feuille s\'est ouverte puis a été fermée sans choix.',
+    essaiPartageRefuse: (erreur: string) => `Partage refusé par le navigateur${erreur ? ` (${erreur})` : ''}.`,
     licences: 'Licences et mentions légales',
     versionAppli: (version: string) => `${NOM_APPLICATION} version ${version}`,
     donneesLocales: 'Vos données restent sur cet appareil. Aucun compte, aucun lien avec votre banque.',

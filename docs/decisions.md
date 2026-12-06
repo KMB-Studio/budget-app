@@ -132,6 +132,39 @@ Décisions D1 à D10 **validées par le propriétaire le 6 décembre 2026** (pro
 - **Mise à jour du manifeste** (`related_applications`) : sur une application déjà installée, la prise en compte peut demander jusqu'à 24 heures (Android) ou la
   fermeture des fenêtres (ordinateur). Aucune perte de données : rien ne change dans le stockage.
 
+## Étape 1.2B — réception directe : décisions du 6 décembre 2026 et lot B0 (version 0.1.3)
+
+Recette de la 0.1.2 (Windows et Samsung Android) : tout validé, sauf le partage direct « Envoyer le fichier », refusé par Chrome (`NotAllowedError`, 10 à 33 ms)
+puis remplacé par le téléchargement. Cause la plus probable (lue dans le code de Chromium, **non prouvée**) : liste fermée de types de fichiers autorisés pour `share()`,
+alors que `canShare()` répond « oui ». Analyse complète : `KOMBIEN_Analyse_Recette_0_1_2_et_Proposition_1_2B.md` (dossier du projet).
+
+| N° | Décision | Réponse | Effet |
+| --- | --- | --- | --- |
+| Q1 | Corrections du lot B0 | OUI | Livrées en 0.1.3 (ci-dessous). |
+| Q2 | « Transférer » : téléchargement guidé sous Chrome et Edge | OUI | La feuille de partage n'est plus proposée sur Android ni sur ordinateur ; seul **iPhone/iPad** la garde (non testé). |
+| Q3 | Ouverture directe par double-clic sur ordinateur (lot B1) | OUI | **Pas encore commencé** : présentation des résultats du B0 d'abord. |
+| Q4 | Réception par « Partager → KOMBIEN » sur Android (lot B2) : expérimentation, puis validation selon les résultats | OUI | **Pas encore commencé.** **B2 est abandonné** si la réception directe n'est pas assez fiable sur Android. |
+| Q5 | Option « Passer à Mon budget et continuer » | **Retirée** | Non développée. |
+
+Consignes impératives du propriétaire : préserver le **sélecteur de fichiers Android actuel** ; conserver le **format `.kombien`** et sa compatibilité ; maintenir **toutes les protections** ;
+**ne jamais restaurer automatiquement** des données (aperçu, mot de passe, confirmation explicite, copie temporaire) ; préserver le **fonctionnement hors connexion** ;
+**ne pas réinstaller l'application sans sauvegarde préalable** ; **ne pas contourner les restrictions avec des fichiers `.txt`** ; aucun frais ; aucune fonctionnalité non demandée ;
+pas d'étape 2 sans autorisation ; ne jamais fusionner à la place du propriétaire.
+
+### Lot B0 (seul lot autorisé à ce stade)
+- **A1** : « Transférer » ne tente plus le partage direct hors iPhone/iPad ; téléchargement guidé en trois étapes (déjà validé). Aucun changement du fichier : type `application/octet-stream`, extension `.kombien`.
+- **A2** : dépannage : « Feuille de partage : annoncée possible… (ce n'est pas une garantie) » au lieu d'« accepté » ; ligne « Dernier partage réel » (date, nature, résultat, nom de l'erreur, durée ; **aucune donnée personnelle**).
+- **A3** : dépannage : « Ouverture d'un fichier par double-clic » annoncée seulement sur ordinateur (Chrome pour Android ne gère pas l'association de fichiers).
+- **Essai technique du partage** (Réglages > À propos > Informations de dépannage) : partage d'un tout petit fichier **texte sans donnée** pour mesurer ce que le navigateur accepte. Il **ne sert jamais à transférer** des données : ce n'est pas un contournement.
+- **A5** : fichier de test authentique **produit par le code de la 0.1.1** (en remplacement d'une copie recréée) + test de refus d'un mauvais mot de passe.
+- **A6** : tests de non-régression du sélecteur de fichiers (aucun filtre de types, étiquette, bouton visible, message de lecture, refus clair d'un mauvais fichier).
+- **Version** : une version par lot publié. B0 = **0.1.3** ; B1 et B2 (si autorisés) auront les versions suivantes (ajustement de D10, qui prévoyait 0.1.3 pour toute la 1.2B).
+
+### Limites et points de vigilance du lot B0
+- Les vraies feuilles de partage et WhatsApp ne sont pas testables automatiquement : les tests les **simulent**.
+- La feuille « Google / Google Wallet » observée sur Android reste **inexpliquée** (un partage refusé en 10 ms ne devrait rien afficher) : journal complet demandé au propriétaire.
+- iPhone : **non testé** ; le transfert par e-mail ou clé USB, le rappel à échéance réelle, la purge à 30 jours et les **cinq essais consécutifs** par méthode restent à faire sur appareils réels.
+
 ### Points de vigilance à respecter pour les règles financières v2 (étape 2)
 
 Demandés par le propriétaire le 5 décembre 2026 ; à vérifier **lors de la rédaction** des règles v2, puis par les tests de l'étape 2 :
