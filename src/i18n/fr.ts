@@ -197,6 +197,9 @@ export const fr = {
     choisirFichier: 'Choisir un fichier de sauvegarde',
     lectureEnCours: 'Lecture du fichier… Cela peut durer quelques secondes, surtout si le fichier vient d\'internet.',
     redemarre: `${NOM_APPLICATION} a redémarré pendant le choix du fichier. Choisissez-le de nouveau.`,
+    ouvertDepuisOrdinateur: 'Ce fichier a été ouvert depuis votre ordinateur. Rien n\'est remplacé sans votre mot de passe et votre confirmation.',
+    plusieursFichiersOuverts: `Plusieurs fichiers ont été ouverts ensemble. ${NOM_APPLICATION} en traite un seul à la fois : voici le premier. Rouvrez les autres ensuite.`,
+    ouvertureImpossible: 'Le fichier n\'a pas pu être lu (il a peut-être été déplacé ou supprimé). Choisissez-le avec le bouton ci-dessous.',
     ouEstMonFichier: 'Où est mon fichier ?',
     aideFichier: {
       whatsapp:
@@ -208,6 +211,7 @@ export const fr = {
         ordinateur: `Téléchargé depuis ${NOM_APPLICATION} : dossier « Téléchargements » de votre ordinateur, ou celui que vous avez choisi.`,
       },
       cle: 'Sur une clé USB ou dans un cloud : copiez-le d\'abord sur cet appareil.',
+      doubleClic: `Sur ordinateur, avec ${NOM_APPLICATION} installée : double-cliquez sur le fichier « .kombien » pour l'ouvrir directement ici.`,
       nom: 'Le nom du fichier n\'a pas d\'importance : la date et l\'heure de création sont lues à l\'intérieur et affichées avant tout remplacement.',
     },
     apercuTitre: 'Cette sauvegarde',

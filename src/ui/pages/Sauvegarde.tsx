@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'preact/hooks';
+import { useContext, useEffect, useRef, useState } from 'preact/hooks';
 import { creerSauvegarde } from '../../backup/export';
 import { JOURS_CONSERVATION_COPIES_TEMPORAIRES } from '../../config/app-config';
 import { messagePourUtilisateur } from '../../backup/errors';
@@ -6,6 +6,7 @@ import { EXTENSION_FICHIER, type FichierSauvegarde } from '../../backup/format';
 import { examinerFichier, ouvrirSauvegarde, restaurer, type SauvegardeOuverte } from '../../backup/restore';
 import { fr } from '../../i18n/fr';
 import { chronometre, noter, noterFinSelecteur, noterOuvertureSelecteur, redemarreePendantSelecteur } from '../../platform/depannage';
+import { prendreFichierRecu, surFichierRecu } from '../../platform/fichier-recu';
 import { ESPACES } from '../../storage/spaces';
 import { Alerte, ChampMotDePasse, EtapeTitre } from '../composants';
 import { Contexte } from '../contexte';
@@ -51,6 +52,8 @@ function RestaurerSauvegarde() {
   const [succes, setSucces] = useState<string | null>(null);
   const [cleChamp, setCleChamp] = useState(0);
   const [interrompu] = useState(() => redemarreePendantSelecteur());
+  // Fichier ouvert par le système (double-clic sur ordinateur) : nombre de fichiers ouverts ensemble, ou null si le fichier vient du sélecteur.
+  const [ouvertParLeSysteme, setOuvertParLeSysteme] = useState<number | null>(null);
 
   useEffect(() => {
     if (interrompu) {
@@ -68,9 +71,9 @@ function RestaurerSauvegarde() {
     setCleChamp((n) => n + 1);
   };
 
-  const choisir = async (evenement: Event): Promise<void> => {
-    const champ = evenement.target as HTMLInputElement;
-    const choisi = champ.files?.[0];
+  // Même chemin pour un fichier choisi à la main et pour un fichier ouvert par le système : rien n'est restauré tant que
+  // l'utilisateur n'a pas donné le mot de passe, vu l'aperçu et confirmé le remplacement.
+  const charger = async (choisi: File | undefined): Promise<void> => {
     noterFinSelecteur();
     reinitialiser();
     setSucces(null);
@@ -100,6 +103,43 @@ function RestaurerSauvegarde() {
       setLecture(false);
     }
   };
+
+  const choisir = async (evenement: Event): Promise<void> => {
+    const champ = evenement.target as HTMLInputElement;
+    setOuvertParLeSysteme(null);
+    await charger(champ.files?.[0]);
+  };
+
+  const occupee = useRef(false);
+  occupee.current = enCours || lecture;
+  const ctxEspace = useRef(ctx.espace);
+  ctxEspace.current = ctx.espace;
+  const chargerRef = useRef(charger);
+  chargerRef.current = charger;
+
+  // Un fichier ouvert par le système (double-clic) est pris ici, jamais restauré tout seul. S'il arrive pendant une lecture ou
+  // une vérification en cours, il attend la fin de l'opération.
+  useEffect(() => {
+    const appliquer = (): void => {
+      if (occupee.current) {
+        return;
+      }
+      const recu = prendreFichierRecu();
+      if (!recu) {
+        return;
+      }
+      setOuvertParLeSysteme(recu.nombre);
+      if (!recu.fichier) {
+        reinitialiser();
+        setSucces(null);
+        setErreur(fr.sauvegarde.ouvertureImpossible);
+        return;
+      }
+      void chargerRef.current(recu.fichier);
+    };
+    appliquer();
+    return surFichierRecu(appliquer);
+  }, [enCours, lecture]);
 
   const verifier = async (evenement: Event): Promise<void> => {
     evenement.preventDefault();
@@ -194,6 +234,7 @@ function RestaurerSauvegarde() {
               <li>{aide.email}</li>
               <li>{aide.telecharge[ctx.plateforme]}</li>
               <li>{aide.cle}</li>
+              {ctx.plateforme === 'ordinateur' ? <li>{aide.doubleClic}</li> : null}
               <li>{aide.nom}</li>
             </ul>
           </details>
@@ -209,6 +250,16 @@ function RestaurerSauvegarde() {
       {fichier && !ouverte ? (
         <form onSubmit={(e) => void verifier(e)}>
           <EtapeTitre numero={2} total={3} titre={t.etapeMotDePasseRestauration} />
+          {ouvertParLeSysteme !== null ? (
+            <Alerte type="info" role="status">
+              {t.ouvertDepuisOrdinateur}
+            </Alerte>
+          ) : null}
+          {ouvertParLeSysteme !== null && ouvertParLeSysteme > 1 ? (
+            <Alerte type="attention" role="status">
+              {t.plusieursFichiersOuverts}
+            </Alerte>
+          ) : null}
           <Alerte type="info">
             <h3>{t.apercuTitre}</h3>
             <p>{nomFichier}</p>

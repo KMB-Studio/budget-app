@@ -67,6 +67,12 @@ On ne contourne pas cette restriction en changeant le type ou l'extension du fic
 Les rappels (`src/backup/rappels.ts`) sont de la logique pure testée avec une horloge simulée. Le journal de dépannage (`src/platform/depannage.ts`) reste dans `sessionStorage`
 (40 lignes au plus, aucune donnée personnelle, jamais envoyé).
 
+### Ouverture directe d'un fichier sur ordinateur (étape 1.2B, lot B1)
+
+Le manifeste déclare `file_handlers` (`.kombien`). Quand le système ouvre l'application avec un fichier, `src/platform/fichier-recu.ts` (installé dans `main.tsx`) lit le fichier via `launchQueue`,
+le garde **en mémoire seulement** (jamais stocké, jamais envoyé) et ouvre la page « Récupérer mes données » (`#/sauvegarde/recuperer`). La page le prend une fois et lance **le même parcours** qu'un fichier choisi à la main :
+aucune restauration sans mot de passe, vérification et confirmation. Le nom du fichier n'est jamais lu pour décider quoi que ce soit. Fonction ordinateur seulement ; hors ordinateur, rien ne change.
+
 ### Faire évoluer la structure (étapes suivantes)
 
 1. `src/storage/db.ts` : ajouter une entrée à `VERSIONS_STRUCTURE` (`version`, `stores`, `upgrade`).

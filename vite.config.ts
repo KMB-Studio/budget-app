@@ -99,6 +99,9 @@ export default defineConfig({
         // Permet à Chrome / Edge récents de dire « installée » depuis un onglet (navigator.getInstalledRelatedApps).
         // N'oblige jamais à passer par une application externe (pas de prefer_related_applications).
         related_applications: [{ platform: 'webapp', url: `${BASE}manifest.webmanifest`, id: BASE }],
+        // Ordinateur (Chrome et Edge, application installée) : double-clic sur un fichier « .kombien » → KOMBIEN s'ouvre sur « Récupérer mes données ».
+        // Ignoré par Android et iPhone. Le fichier n'est JAMAIS restauré automatiquement (voir src/platform/fichier-recu.ts).
+        file_handlers: [{ action: BASE, accept: { 'application/octet-stream': ['.kombien'] } }],
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
