@@ -96,6 +96,9 @@ export default defineConfig({
         background_color: COULEUR_FOND_SOMBRE,
         theme_color: COULEUR_FOND_SOMBRE,
         categories: ['finance', 'productivity'],
+        // Permet à Chrome / Edge récents de dire « installée » depuis un onglet (navigator.getInstalledRelatedApps).
+        // N'oblige jamais à passer par une application externe (pas de prefer_related_applications).
+        related_applications: [{ platform: 'webapp', url: `${BASE}manifest.webmanifest`, id: BASE }],
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },

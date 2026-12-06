@@ -1,30 +1,89 @@
 import { useContext, useEffect, useState } from 'preact/hooks';
-import { JOURS_RAPPEL_SAUVEGARDE, SLOGAN, VERSION_APPLICATION } from '../../config/app-config';
+import { SLOGAN, VERSION_APPLICATION } from '../../config/app-config';
 import { fr } from '../../i18n/fr';
 import { demanderStockageDurable, formaterTaille, lireEtatStockage, type EtatStockage } from '../../platform/capabilities';
+import { ESPACES } from '../../storage/spaces';
 import { Alerte, Carte, type StatutCarte } from '../composants';
 import { Contexte } from '../contexte';
-import { formaterDateHeure, joursDepuis } from '../dates';
-import { InstallationPanneau } from '../InstallationPanneau';
-import { adresseRoute } from '../route';
+import { formaterDateHeure } from '../dates';
+import { adresseSauvegarde } from '../route';
+
+/** Carte « Sauvegarde » : un état clair, et un bouton seulement quand une sauvegarde est vraiment à faire. */
+function CarteSauvegarde() {
+  const ctx = useContext(Contexte)!;
+  const t = fr.accueil.sauvegarde;
+  const { rappel } = ctx;
+  const derniere = ctx.derniereSauvegarde ? t.derniere(formaterDateHeure(ctx.derniereSauvegarde)) : null;
+
+  let statut: StatutCarte = 'info';
+  const lignes: string[] = [];
+  let boutons = false;
+  switch (rappel.type) {
+    case 'sans-objet':
+      lignes.push(t.sansObjet(ESPACES.reel.libelle));
+      if (derniere) {
+        lignes.push(derniere);
+      }
+      break;
+    case 'rien-a-sauvegarder':
+      lignes.push(t.rien);
+      break;
+    case 'desactive':
+      lignes.push(derniere ?? t.jamais, t.desactive);
+      break;
+    case 'horloge-douteuse':
+      lignes.push(t.horloge);
+      break;
+    case 'jamais':
+      statut = 'aFaire';
+      lignes.push(t.jamais);
+      boutons = true;
+      break;
+    case 'du':
+      statut = 'aFaire';
+      lignes.push(derniere ?? '', t.du(rappel.jours ?? 0));
+      boutons = true;
+      break;
+    case 'reporte':
+      lignes.push(derniere ?? t.jamais, t.reporte);
+      break;
+    case 'a-jour':
+      statut = 'ok';
+      lignes.push(derniere ?? '');
+      if (rappel.prochainLe) {
+        lignes.push(t.prochainRappel(formaterDateHeure(rappel.prochainLe)));
+      }
+      break;
+  }
+
+  return (
+    <Carte titre={t.titre} statut={statut}>
+      {lignes
+        .filter((ligne) => ligne !== '')
+        .map((ligne) => (
+          <p key={ligne}>{ligne}</p>
+        ))}
+      {boutons ? (
+        <div class="actions">
+          <a class="bouton" href={adresseSauvegarde('sauvegarder')}>
+            {t.boutonMaintenant}
+          </a>
+          <button type="button" class="secondaire" onClick={() => void ctx.reporterRappel()}>
+            {t.boutonPlusTard}
+          </button>
+        </div>
+      ) : null}
+    </Carte>
+  );
+}
 
 export function Accueil() {
   const ctx = useContext(Contexte);
   const [stockage, setStockage] = useState<EtatStockage | null>(null);
   const [messageStockage, setMessageStockage] = useState<string | null>(null);
-  const [enLigne, setEnLigne] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
-  const [montrerInstallation, setMontrerInstallation] = useState(false);
 
   useEffect(() => {
     void lireEtatStockage().then(setStockage);
-    const enligne = (): void => setEnLigne(true);
-    const horsligne = (): void => setEnLigne(false);
-    window.addEventListener('online', enligne);
-    window.addEventListener('offline', horsligne);
-    return () => {
-      window.removeEventListener('online', enligne);
-      window.removeEventListener('offline', horsligne);
-    };
   }, []);
 
   if (!ctx) {
@@ -32,41 +91,9 @@ export function Accueil() {
   }
   const t = fr.accueil;
 
-  // Sauvegarde
-  let statutSauvegarde: StatutCarte = 'aFaire';
-  let texteSauvegarde: string = t.sauvegarde.jamais;
-  let precisionSauvegarde: string | null = null;
-  if (ctx.derniereSauvegarde) {
-    texteSauvegarde = t.sauvegarde.derniere(formaterDateHeure(ctx.derniereSauvegarde));
-    if (joursDepuis(ctx.derniereSauvegarde) > JOURS_RAPPEL_SAUVEGARDE) {
-      precisionSauvegarde = t.sauvegarde.ancienne(JOURS_RAPPEL_SAUVEGARDE);
-    } else {
-      statutSauvegarde = 'ok';
-    }
-  }
-
-  // Stockage
   const statutStockage: StatutCarte = stockage?.durable === true ? 'ok' : stockage?.durable === false ? 'aFaire' : 'info';
   const texteStockage =
     stockage?.durable === true ? t.stockage.durable : stockage?.durable === false ? t.stockage.nonDurable : t.stockage.inconnu;
-
-  // Installation
-  const peutInstaller = !ctx.installee && (ctx.plateforme === 'ios' || ctx.invitationInstallation !== null);
-  const statutInstallation: StatutCarte = ctx.installee ? 'ok' : peutInstaller ? 'aFaire' : 'info';
-  const texteInstallation = ctx.installee
-    ? t.installation.installee
-    : peutInstaller
-      ? t.installation.nonInstallee
-      : t.installation.nonDisponible;
-
-  // Sans connexion
-  const swDisponible = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
-  const statutHorsConnexion: StatutCarte = ctx.etatPwa.pretHorsConnexion ? 'ok' : 'info';
-  const texteHorsConnexion = ctx.etatPwa.pretHorsConnexion
-    ? t.horsConnexion.pret
-    : swDisponible
-      ? t.horsConnexion.enCours
-      : t.horsConnexion.nonDisponible;
 
   const protegerDonnees = async (): Promise<void> => {
     const accorde = await demanderStockageDurable();
@@ -85,15 +112,7 @@ export function Accueil() {
 
       <h2>{t.etatTitre}</h2>
 
-      <Carte titre={t.sauvegarde.titre} statut={statutSauvegarde}>
-        <p>{texteSauvegarde}</p>
-        {precisionSauvegarde ? <p>{precisionSauvegarde}</p> : null}
-        <div class="actions">
-          <a class="bouton" href={adresseRoute('sauvegarde')}>
-            {t.sauvegarde.bouton}
-          </a>
-        </div>
-      </Carte>
+      <CarteSauvegarde />
 
       <Carte titre={t.stockage.titre} statut={statutStockage}>
         <p>{texteStockage}</p>
@@ -112,23 +131,6 @@ export function Accueil() {
             </button>
           </div>
         ) : null}
-      </Carte>
-
-      <Carte titre={t.installation.titre} statut={statutInstallation}>
-        <p>{texteInstallation}</p>
-        {peutInstaller && !montrerInstallation ? (
-          <div class="actions">
-            <button type="button" onClick={() => setMontrerInstallation(true)}>
-              {t.installation.bouton}
-            </button>
-          </div>
-        ) : null}
-        {peutInstaller && montrerInstallation ? <InstallationPanneau /> : null}
-      </Carte>
-
-      <Carte titre={t.horsConnexion.titre} statut={statutHorsConnexion}>
-        <p>{texteHorsConnexion}</p>
-        <p class="aide">{enLigne ? t.horsConnexion.connecte : t.horsConnexion.deconnecte}</p>
       </Carte>
 
       <p class="aide">{t.version(VERSION_APPLICATION)}</p>

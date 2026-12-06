@@ -58,6 +58,13 @@ Au démarrage (`main.tsx`, `storage/migration-donnees.ts`) :
    Limite connue : aucune vraie migration n'existe encore (une seule version de structure) ; cet écran sera exercé dans un vrai navigateur dès l'étape 3.
 4. Les sauvegardes anciennes restent restaurables (migrations de contenu) ; le jeu d'essai `tests/fixtures/sauvegarde-etape-1.json` est une vraie sauvegarde de la version 0.1.0.
 
+### Rangement des fichiers de sauvegarde (étape 1.2A)
+
+`src/ui/enregistrer-fichier.ts` choisit **à l'exécution** le meilleur chemin disponible : fenêtre « Enregistrer sous » (`showSaveFilePicker`, ordinateur Chrome/Edge),
+feuille de partage (`navigator.share`, seulement si `canShare` accepte le fichier ; iPhone pour « Sauvegarder »), sinon téléchargement. Un chemin refusé retombe sur le téléchargement.
+Les rappels (`src/backup/rappels.ts`) sont de la logique pure testée avec une horloge simulée. Le journal de dépannage (`src/platform/depannage.ts`) reste dans `sessionStorage`
+(40 lignes au plus, aucune donnée personnelle, jamais envoyé).
+
 ### Faire évoluer la structure (étapes suivantes)
 
 1. `src/storage/db.ts` : ajouter une entrée à `VERSIONS_STRUCTURE` (`version`, `stores`, `upgrade`).

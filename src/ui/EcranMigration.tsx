@@ -47,6 +47,7 @@ export function EcranMigration({ surMiseAJour }: { surMiseAJour: () => Promise<v
             </Alerte>
           ) : montrerSauvegarde ? (
             <FormulaireSauvegarde
+              action="sauvegarder"
               creer={async (motDePasse) =>
                 creerSauvegardeDepuisContenu(
                   await lireContenuAvantMigration(ESPACES.reel.nomBase),

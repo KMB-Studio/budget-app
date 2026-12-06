@@ -33,17 +33,17 @@ test.describe('espaces de données', () => {
     await ouvrirAccueil(page);
     await allerA(page, 'Réglages');
     // « Mon budget » ne s'efface que par la suppression volontaire, plus protégée (voir etape-1-1.spec.ts).
-    await expect(page.getByRole('button', { name: 'Effacer les données de cet espace' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Supprimer toutes mes données…' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Effacer les données de « Mon budget »', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Effacer les données de « Mon budget »…' })).toBeVisible();
 
     await choisirEspace(page, 'Démonstration');
     await nommerEspace(page, 'Ma démo à effacer');
-    await page.getByRole('button', { name: 'Effacer les données de cet espace' }).click();
+    await page.getByRole('button', { name: 'Effacer les données de « Démonstration »' }).click();
     await expect(page.getByText(/Effacer toutes les données de l'espace « Ma démo à effacer »/)).toBeVisible();
     await page.getByRole('button', { name: 'Non, garder' }).click();
     await expect(page.getByTestId('nom-espace')).toHaveText('Ma démo à effacer');
 
-    await page.getByRole('button', { name: 'Effacer les données de cet espace' }).click();
+    await page.getByRole('button', { name: 'Effacer les données de « Démonstration »' }).click();
     await page.getByRole('button', { name: 'Oui, tout effacer' }).click();
     await expect(page.getByText('Les données de cet espace sont effacées.')).toBeVisible();
     await expect(page.getByTestId('nom-espace')).toHaveText('Démonstration');

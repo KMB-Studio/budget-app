@@ -4,7 +4,7 @@
 
 import { useContext, useState } from 'preact/hooks';
 import { fr } from '../i18n/fr';
-import { confirmationSuppressionValide, MOT_CONFIRMATION_SUPPRESSION, supprimerDonneesReelles } from '../storage/spaces';
+import { confirmationSuppressionValide, ESPACES, MOT_CONFIRMATION_SUPPRESSION, supprimerDonneesReelles } from '../storage/spaces';
 import { Alerte } from './composants';
 import { Contexte } from './contexte';
 import { formaterDateHeure } from './dates';
@@ -42,8 +42,8 @@ export function SuppressionDonnees() {
   };
 
   return (
-    <section class="carte carte-danger" aria-label={t.titre}>
-      <h2>{t.titre}</h2>
+    <section class="carte carte-danger" aria-label={t.titre(ESPACES.reel.libelle)}>
+      <h2>{t.titre(ESPACES.reel.libelle)}</h2>
       {message ? (
         <Alerte type="succes" role="status">
           {message}
@@ -61,7 +61,7 @@ export function SuppressionDonnees() {
                 setOuvert(true);
               }}
             >
-              {t.bouton}
+              {t.bouton(ESPACES.reel.libelle)}
             </button>
           </div>
         </div>

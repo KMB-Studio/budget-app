@@ -98,6 +98,40 @@ Les règles pour les mineurs (CNIL : consentement d'un parent sous 15 ans) sont 
 - **Indicateur de robustesse du mot de passe** : une indication seulement, jamais bloquante au-delà de 8 caractères.
 - **Hygiène GitHub** : `SECURITY.md` (signalement privé), Dependabot (propose seulement), `npm audit` de la production dans la CI.
 
+## Étape 1.2A — sauvegardes simples et accueil épuré (version 0.1.2)
+
+Décisions D1 à D10 **validées par le propriétaire le 6 décembre 2026** (proposition : `KOMBIEN_Proposition_Etape_1_2.md`). Seul le lot **1.2A** est autorisé ;
+**1.2B** (ouverture directe d'un fichier reçu, version 0.1.3) et l'étape 2 ne commencent **pas** sans son autorisation explicite.
+
+| N° | Décision | Réponse | Ce que fait la 0.1.2 |
+| --- | --- | --- | --- |
+| D1 | Deux lots : 1.2A puis 1.2B | OUI | 1.2A seule livrée. |
+| D2 | Trois actions guidées | OUI | « Sauvegarder mes données », « Transférer mes données », « Récupérer mes données », chacune en 3 étapes au plus. |
+| D3 | Nom du fichier | OUI **modifiée** : noms courts | `KOMBIEN-JJ-MM-AA-HHhMM.kombien` (Mon budget), `TEST-…`, `DEMO-…`. Date française, heure locale, **aucune information personnelle** (ni nom d'espace personnalisé). Exemple : `KOMBIEN-06-12-26-14h30.kombien`. |
+| D4 | Choisir l'emplacement quand l'appareil le permet | OUI | Fenêtre « Enregistrer sous » (ordinateur Chrome/Edge) ; sinon feuille de partage (iPhone) ; sinon téléchargement. Le message dit « Enregistré sous… » **seulement quand c'est certain**. |
+| D5 | Format `.kombien` conservé | OUI | Format v1 **inchangé** ; seul le nom change. La restauration ne lit jamais le nom du fichier. |
+| D6 | Rappels personnalisables | OUI | 15 jours par défaut ; 7 / 15 / 30 jours ou désactivés ; seulement dans l'application ; « Mon budget » seulement ; « Me le rappeler demain » ; **Transférer n'est pas une sauvegarde** (ne remet pas le compteur à zéro). |
+| D7 | Accueil épuré, informations au bon moment | OUI | Cartes « Installation » et « Sans connexion » retirées de l'accueil ; repère discret « Hors connexion » seulement sans réseau ; installation et mode sans connexion expliqués dans Réglages > À propos ; invitation iPhone conservée tant que l'application n'est pas installée. |
+| D8 | Informations de dépannage | OUI | Réglages > À propos : texte local copiable, **sans donnée personnelle**, rien n'est envoyé. |
+| D9 | Suppressions plus claires, protections intactes | OUI | « Effacer les données de « Mon budget » » (mot SUPPRIMER conservé) ; trois choses distinguées (copie temporaire, données d'un espace, fichier de sauvegarde) ; « Annuler la restauration » seulement quand une copie existe. |
+| D10 | Versions | OUI | 0.1.2 pour 1.2A ; 0.1.3 pour 1.2B. |
+
+### Points de vigilance de la 1.2A
+
+- **Le transfert PC → Android n'est pas considéré comme validé.** Un test automatique prouve seulement qu'un fichier de transfert se restaure sur un
+  navigateur vierge ; l'envoi réel (WhatsApp, e-mail, clé USB) se vérifie sur vrais appareils (`docs/etape-1-2a-recette.md`).
+- **iPhone : toujours « non testé »** (pas d'appareil). Ne jamais le déclarer réussi.
+- **Causes non conclues** des problèmes de la 0.1.1 (blocage Android au choix d'un fichier, premier clic sans effet sur PC) : hypothèses seulement.
+  La 0.1.2 les contourne (indicateur de lecture, boutons bloqués pendant l'action, fenêtre « Enregistrer sous », message exact) et ajoute un journal
+  de dépannage avec les durées, pour les mesurer sur les vrais appareils.
+- **Partage de fichiers** : Chrome et Edge n'acceptent la feuille de partage que pour une liste fermée de types de fichiers ; `.kombien` n'en fait pas partie.
+  Sur Android, le téléchargement est donc le chemin normal. Le navigateur ne dit jamais où va un fichier téléchargé : l'application le dit honnêtement.
+- **Rappels** : impossibles quand l'application est fermée (pas de serveur, pas de notification fiable) ; ils s'affichent à l'ouverture ou au retour dans l'application.
+- **Reconnaissance de l'installation** : fiable seulement quand l'application est ouverte en mode installé, ou par `getInstalledRelatedApps`
+  (Android Chrome, ordinateur Chrome/Edge récent) ; sinon l'invitation n'est pas masquée par prudence.
+- **Mise à jour du manifeste** (`related_applications`) : sur une application déjà installée, la prise en compte peut demander jusqu'à 24 heures (Android) ou la
+  fermeture des fenêtres (ordinateur). Aucune perte de données : rien ne change dans le stockage.
+
 ### Points de vigilance à respecter pour les règles financières v2 (étape 2)
 
 Demandés par le propriétaire le 5 décembre 2026 ; à vérifier **lors de la rédaction** des règles v2, puis par les tests de l'étape 2 :

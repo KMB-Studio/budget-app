@@ -31,24 +31,51 @@ export async function choisirEspace(page: Page, libelle: 'Mon budget' | 'Démons
   await expect(page.getByRole('radio', { name: new RegExp(`^${libelle}`) })).toBeChecked();
 }
 
-/** Crée une sauvegarde et retourne le chemin du fichier téléchargé. */
+/** Ouvre une des trois actions de la page Sauvegarde. */
+export async function ouvrirAction(
+  page: Page,
+  action: 'Sauvegarder mes données' | 'Transférer mes données' | 'Récupérer mes données',
+): Promise<void> {
+  await allerA(page, 'Sauvegarde');
+  await page.getByRole('link', { name: new RegExp(`^${action}`) }).click();
+}
+
+/** Simule un appareil sans fenêtre « Enregistrer sous » (Android, Firefox, iPhone) : le fichier est alors téléchargé. */
+export async function sansFenetreEnregistrerSous(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    delete (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+  });
+}
+
+/** Saisit le mot de passe de test (deux fois) et crée le fichier. */
+export async function saisirMotDePasseEtCreer(page: Page, motDePasse: string = MOT_DE_PASSE): Promise<void> {
+  await page.getByLabel('Mot de passe (8 caractères au minimum)').fill(motDePasse);
+  await page.getByLabel('Confirmez le mot de passe').fill(motDePasse);
+  await page.getByRole('button', { name: 'Créer le fichier' }).click();
+  await expect(page.getByText(/^Votre fichier est prêt : (KOMBIEN|TEST|DEMO)-\d{2}-\d{2}-\d{2}-\d{2}h\d{2}\.kombien$/)).toBeVisible({
+    timeout: 30_000,
+  });
+}
+
+/** Crée une sauvegarde (action « Sauvegarder ») sans fenêtre « Enregistrer sous » et retourne le chemin du fichier téléchargé. */
 export async function creerEtTelechargerSauvegarde(page: Page, chemin: string): Promise<string> {
   await allerA(page, 'Sauvegarde');
-  await page.getByLabel('Mot de passe (8 caractères au minimum)').fill(MOT_DE_PASSE);
-  await page.getByLabel('Confirmez le mot de passe').fill(MOT_DE_PASSE);
-  await page.getByRole('button', { name: 'Créer la sauvegarde' }).click();
-  await expect(page.getByText(/^Sauvegarde prête : budget-/)).toBeVisible({ timeout: 30_000 });
+  await sansFenetreEnregistrerSous(page);
+  await ouvrirAction(page, 'Sauvegarder mes données');
+  await saisirMotDePasseEtCreer(page);
   const attente = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Enregistrer le fichier' }).click();
+  await page.getByRole('button', { name: 'Télécharger le fichier' }).click();
   const telechargement = await attente;
+  expect(telechargement.suggestedFilename()).toMatch(/^(KOMBIEN|TEST|DEMO)-\d{2}-\d{2}-\d{2}-\d{2}h\d{2}\.kombien$/);
   await telechargement.saveAs(chemin);
-  await expect(page.getByText('Fichier enregistré. Gardez-le en lieu sûr.')).toBeVisible();
+  await expect(page.getByText(/Le téléchargement de « .*\.kombien » est lancé\./)).toBeVisible();
+  await page.getByRole('button', { name: 'Terminer' }).click();
   return chemin;
 }
 
 /** Restaure un fichier de sauvegarde dans l'espace actif (parcours complet : choix du fichier, mot de passe, confirmation). */
 export async function restaurerDepuisFichier(page: Page, chemin: string, motDePasse: string = MOT_DE_PASSE): Promise<void> {
-  await allerA(page, 'Sauvegarde');
+  await ouvrirAction(page, 'Récupérer mes données');
   await page.locator('#fichier-sauvegarde').setInputFiles(chemin);
   await page.getByLabel('Mot de passe de cette sauvegarde').fill(motDePasse);
   await page.getByRole('button', { name: 'Vérifier la sauvegarde' }).click();

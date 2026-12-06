@@ -212,3 +212,28 @@ details > summary { cursor: pointer; font-weight: 700; min-height: 2.75rem; disp
 .plein-ecran { min-height: 60vh; display: grid; place-items: center; text-align: center; padding: 1rem; }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Étape 1.2A : parcours guidés, repères discrets */
+.reseau { text-align: center; }
+.reseau:empty { display: none; }
+.repere-hors-connexion {
+  display: inline-block; margin: 0.4rem 0; padding: 0.15rem 0.8rem; border-radius: 999px;
+  border: 2px solid var(--attention-texte); background: var(--attention-fond); color: var(--attention-texte);
+  font-weight: 800; font-size: 0.95rem;
+}
+.repere-afaire { font-weight: 900; color: var(--attention-texte); }
+.etape { margin-bottom: 0.6rem; }
+.etape-numero { margin: 0; color: var(--texte-doux); font-weight: 800; font-size: 0.95rem; }
+.actions-grandes { display: grid; gap: 0.75rem; margin-bottom: 1rem; }
+.action-carte {
+  display: flex; flex-direction: column; gap: 0.2rem; text-decoration: none; color: var(--texte);
+  background: var(--surface); border: 2px solid var(--accent); border-radius: 1rem; padding: 1rem; min-height: 4.5rem;
+}
+.action-carte strong { font-size: 1.2rem; font-weight: 900; }
+.action-carte span { color: var(--texte-doux); font-weight: 600; }
+.aide-fichier { margin-top: 0.75rem; }
+.aide-fichier summary { font-weight: 800; cursor: pointer; min-height: 2.75rem; display: flex; align-items: center; }
+.depannage-texte {
+  white-space: pre-wrap; word-break: break-word; font-size: 0.85rem; background: var(--fond);
+  border: 2px solid var(--bordure); border-radius: 0.75rem; padding: 0.75rem; max-height: 22rem; overflow: auto;
+}

@@ -1,7 +1,10 @@
 # Format du fichier de sauvegarde « .kombien »
 
-Version du format : **1** (inchangée par l'étape 1.1 ; la version 2, avec clé de secours, est prévue après l'étape 3 et lira toujours les fichiers de la version 1). Nom de fichier proposé : `budget-<espace>-AAAA-MM-JJ.kombien`
-(par exemple `budget-reel-2026-12-04.kombien`, date du calendrier local de l'utilisateur).
+Version du format : **1** (inchangée par les étapes 1.1 et 1.2A ; la version 2, avec clé de secours, est prévue après l'étape 3 et lira toujours les fichiers de la version 1).
+Nom de fichier proposé depuis la version 0.1.2 : `KOMBIEN-JJ-MM-AA-HHhMM.kombien` (Mon budget), `TEST-JJ-MM-AA-HHhMM.kombien` ou `DEMO-JJ-MM-AA-HHhMM.kombien`,
+par exemple `KOMBIEN-06-12-26-14h30.kombien` (date et heure locales de l'utilisateur, aucune information personnelle).
+Les anciens noms (`budget-reel-AAAA-MM-JJ.kombien`, version 0.1.1 et antérieures) restent restaurables : **la restauration ne lit jamais le nom du fichier**,
+seulement son contenu (la date de création réelle est dans l'en-tête).
 
 ## Principe
 

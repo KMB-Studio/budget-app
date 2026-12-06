@@ -2,10 +2,13 @@ import { useContext, useState } from 'preact/hooks';
 import { VERSION_APPLICATION } from '../../config/app-config';
 import { fr } from '../../i18n/fr';
 import { LONGUEUR_MAX_NOM } from '../../storage/reglages-espace';
+import { FREQUENCES_RAPPEL } from '../../config/app-config';
 import { TAILLES_TEXTE, THEMES } from '../../storage/preferences';
 import { ESPACES, IDS_ESPACES, reinitialiserEspace } from '../../storage/spaces';
 import { Alerte } from '../composants';
 import { Contexte } from '../contexte';
+import { InformationsDepannage } from '../InformationsDepannage';
+import { InstallationPanneau } from '../InstallationPanneau';
 import { adresseRoute } from '../route';
 import { SuppressionDonnees } from '../SuppressionDonnees';
 
@@ -17,6 +20,7 @@ export function Reglages() {
   const [messageEffacement, setMessageEffacement] = useState<string | null>(null);
   // Choix d'espace affiché tout de suite, avant la fin du chargement des données de l'espace.
   const [espaceChoisi, setEspaceChoisi] = useState(ctx?.espace);
+  const [montrerInstallation, setMontrerInstallation] = useState(false);
 
   if (!ctx) {
     return null;
@@ -102,6 +106,26 @@ export function Reglages() {
         </fieldset>
       </section>
 
+      <section class="carte" aria-label={t.rappelsTitre}>
+        <h2>{t.rappelsTitre}</h2>
+        <p>{t.rappelsTexte}</p>
+        <fieldset>
+          <legend>{t.rappelsLegende}</legend>
+          {FREQUENCES_RAPPEL.map((jours) => (
+            <label key={jours} class={`choix${ctx.frequenceRappel === jours ? ' actif' : ''}`}>
+              <input
+                type="radio"
+                name="frequence-rappel"
+                value={jours}
+                checked={ctx.frequenceRappel === jours}
+                onChange={() => void ctx.changerFrequenceRappel(jours)}
+              />
+              {t.rappelsChoix[jours]}
+            </label>
+          ))}
+        </fieldset>
+      </section>
+
       <section class="carte" aria-label={t.nomEspaceTitre}>
         <h2>{t.nomEspaceTitre}</h2>
         <form onSubmit={(e) => void enregistrerNom(e)}>
@@ -133,7 +157,7 @@ export function Reglages() {
       {infoEspace.estReel ? (
         <SuppressionDonnees />
       ) : (
-        <section class="carte" aria-label={t.reinitialiser}>
+        <section class="carte" aria-label={t.reinitialiser(infoEspace.libelle)}>
           {confirmerEffacement ? (
             <div>
               <Alerte type="attention">
@@ -151,7 +175,7 @@ export function Reglages() {
           ) : (
             <div class="actions">
               <button type="button" class="secondaire" onClick={() => setConfirmerEffacement(true)}>
-                {t.reinitialiser}
+                {t.reinitialiser(infoEspace.libelle)}
               </button>
             </div>
           )}
@@ -167,6 +191,26 @@ export function Reglages() {
         <h2>{t.aProposTitre}</h2>
         <p>{t.versionAppli(VERSION_APPLICATION)}</p>
         <p>{t.donneesLocales}</p>
+        <p>{ctx.installee ? t.installee : t.nonInstallee}</p>
+        {!ctx.installee && (ctx.plateforme === 'ios' || ctx.invitationInstallation !== null) ? (
+          montrerInstallation ? (
+            <InstallationPanneau />
+          ) : (
+            <div class="actions">
+              <button type="button" class="secondaire" onClick={() => setMontrerInstallation(true)}>
+                {t.voirInstallation}
+              </button>
+            </div>
+          )
+        ) : null}
+        <p>
+          {ctx.etatPwa.pretHorsConnexion
+            ? fr.horsConnexion.pret
+            : typeof navigator !== 'undefined' && 'serviceWorker' in navigator
+              ? fr.horsConnexion.enCours
+              : fr.horsConnexion.nonDisponible}
+        </p>
+        <InformationsDepannage />
         <p>
           <a href={adresseRoute('licences')}>{t.licences}</a>
         </p>

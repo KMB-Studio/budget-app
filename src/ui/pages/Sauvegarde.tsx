@@ -1,29 +1,36 @@
-import { useContext, useState } from 'preact/hooks';
+import { useContext, useEffect, useState } from 'preact/hooks';
 import { creerSauvegarde } from '../../backup/export';
 import { JOURS_CONSERVATION_COPIES_TEMPORAIRES } from '../../config/app-config';
 import { messagePourUtilisateur } from '../../backup/errors';
 import { EXTENSION_FICHIER, type FichierSauvegarde } from '../../backup/format';
 import { examinerFichier, ouvrirSauvegarde, restaurer, type SauvegardeOuverte } from '../../backup/restore';
 import { fr } from '../../i18n/fr';
+import { chronometre, noter, noterFinSelecteur, noterOuvertureSelecteur, redemarreePendantSelecteur } from '../../platform/depannage';
 import { ESPACES } from '../../storage/spaces';
-import { Alerte, ChampMotDePasse } from '../composants';
+import { Alerte, ChampMotDePasse, EtapeTitre } from '../composants';
 import { Contexte } from '../contexte';
 import { CopieTemporaire } from '../CopieTemporaire';
 import { formaterDateHeure } from '../dates';
 import { decrire, FormulaireSauvegarde } from '../FormulaireSauvegarde';
+import { adresseSauvegarde, useModeSauvegarde, type ModeSauvegarde } from '../route';
 
 const TAILLE_MAX_FICHIER = 500 * 1024 * 1024;
 
-function CreerSauvegarde() {
+function retourAuxActions(): void {
+  window.location.hash = adresseSauvegarde(null);
+}
+
+function CreerFichier({ action }: { action: 'sauvegarder' | 'transferer' }) {
   const ctx = useContext(Contexte)!;
   const t = fr.sauvegarde;
   return (
-    <section class="carte" aria-label={t.creerTitre}>
-      <h2>{t.creerTitre}</h2>
-      <p>{t.introCreer}</p>
+    <section class="carte" aria-label={t.actions[action].titre}>
       <FormulaireSauvegarde
+        action={action}
         creer={(motDePasse) => creerSauvegarde(ctx.base, ctx.espace, motDePasse)}
-        surEnregistre={() => ctx.noterSauvegardeFaite()}
+        // Seule l'action « Sauvegarder » compte comme sauvegarde : un fichier envoyé n'est pas une copie rangée.
+        surEnregistre={action === 'sauvegarder' ? (r) => ctx.noterSauvegardeFaite({ nom: r.nom, moyen: r.moyen }) : undefined}
+        surRetour={retourAuxActions}
       />
     </section>
   );
@@ -38,10 +45,18 @@ function RestaurerSauvegarde() {
   const [motDePasse, setMotDePasse] = useState('');
   const [afficher, setAfficher] = useState(false);
   const [enCours, setEnCours] = useState(false);
+  const [lecture, setLecture] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [ouverte, setOuverte] = useState<SauvegardeOuverte | null>(null);
   const [succes, setSucces] = useState<string | null>(null);
   const [cleChamp, setCleChamp] = useState(0);
+  const [interrompu] = useState(() => redemarreePendantSelecteur());
+
+  useEffect(() => {
+    if (interrompu) {
+      noter('l\'application a redémarré pendant le choix d\'un fichier');
+    }
+  }, [interrompu]);
 
   const reinitialiser = (): void => {
     setTexteFichier(null);
@@ -56,36 +71,49 @@ function RestaurerSauvegarde() {
   const choisir = async (evenement: Event): Promise<void> => {
     const champ = evenement.target as HTMLInputElement;
     const choisi = champ.files?.[0];
+    noterFinSelecteur();
     reinitialiser();
     setSucces(null);
     if (!choisi) {
+      noter('sélecteur de fichiers fermé sans fichier');
       return;
     }
     if (choisi.size > TAILLE_MAX_FICHIER) {
       setErreur(fr.sauvegarde.fichierTropGros);
       return;
     }
+    // Retour immédiat : sans lui, la lecture d'un fichier lent (cloud, WhatsApp…) ressemble à un blocage.
+    setLecture(true);
+    const duree = chronometre();
+    noter('fichier choisi, lecture en cours');
     try {
       const texte = await choisi.text();
+      noter(`fichier lu (${duree()} ms)`);
       const lu = examinerFichier(texte, ctx.espace);
       setTexteFichier(texte);
       setNomFichier(choisi.name);
       setFichier(lu);
     } catch (e) {
+      noter(`fichier refusé (${duree()} ms)`);
       setErreur(messagePourUtilisateur(e));
+    } finally {
+      setLecture(false);
     }
   };
 
   const verifier = async (evenement: Event): Promise<void> => {
     evenement.preventDefault();
-    if (!fichier) {
+    if (!fichier || enCours) {
       return;
     }
     setErreur(null);
     setEnCours(true);
+    const duree = chronometre();
     try {
       setOuverte(await ouvrirSauvegarde(fichier, motDePasse, ctx.base));
+      noter(`vérification réussie (${duree()} ms)`);
     } catch (e) {
+      noter(`vérification refusée (${duree()} ms)`);
       setErreur(messagePourUtilisateur(e));
     } finally {
       setEnCours(false);
@@ -93,7 +121,7 @@ function RestaurerSauvegarde() {
   };
 
   const remplacer = async (): Promise<void> => {
-    if (!ouverte) {
+    if (!ouverte || enCours) {
       return;
     }
     setErreur(null);
@@ -111,20 +139,66 @@ function RestaurerSauvegarde() {
     }
   };
 
-  return (
-    <section class="carte" aria-label={t.restaurerTitre}>
-      <h2>{t.restaurerTitre}</h2>
-      <p>{t.introRestaurer}</p>
+  const plusAncienne =
+    fichier !== null && ctx.derniereSauvegarde !== null && Date.parse(fichier.entete.creeLe) < Date.parse(ctx.derniereSauvegarde);
 
-      <div class="champ">
-        {/* Pas d'attribut « accept » : sur iPhone, il grise parfois les fichiers « .kombien ».
-            Le champ natif est caché et remplacé par un gros bouton en français. */}
-        <input key={cleChamp} id="fichier-sauvegarde" class="champ-fichier" type="file" onChange={(e) => void choisir(e)} />
-        <label for="fichier-sauvegarde" class="bouton secondaire">
-          {t.choisirFichier}
-        </label>
-        <p class="aide">{t.extensionAttendue(EXTENSION_FICHIER)}</p>
-      </div>
+  const aide = t.aideFichier;
+
+  // Une fois la restauration faite : message de réussite, puis l'annulation (possible tant que la copie temporaire existe).
+  if (succes) {
+    return (
+      <section class="carte" aria-label={t.actions.recuperer.titre}>
+        <EtapeTitre numero={3} total={3} titre={t.termineTitre} />
+        <Alerte type="succes" role="status">
+          {succes}
+        </Alerte>
+        <CopieTemporaire />
+        <div class="actions">
+          <button type="button" onClick={retourAuxActions}>
+            {t.fini.terminer}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section class="carte" aria-label={t.actions.recuperer.titre}>
+      {!fichier ? (
+        <div>
+          <EtapeTitre numero={1} total={3} titre={t.etapeFichier} />
+          <p>{t.introRestaurer}</p>
+          <div class="champ">
+            {/* Pas d'attribut « accept » : sur iPhone, il grise parfois les fichiers « .kombien ».
+                Le champ natif est caché et remplacé par un gros bouton en français. */}
+            <input key={cleChamp} id="fichier-sauvegarde" class="champ-fichier" type="file" onChange={(e) => void choisir(e)} />
+            <label for="fichier-sauvegarde" class="bouton" onClick={() => noterOuvertureSelecteur()}>
+              {t.choisirFichier}
+            </label>
+            <p class="aide">{t.extensionAttendue(EXTENSION_FICHIER)}</p>
+          </div>
+          {lecture ? (
+            <Alerte type="info" role="status">
+              {t.lectureEnCours}
+            </Alerte>
+          ) : null}
+          {interrompu && !lecture ? (
+            <Alerte type="attention" role="status">
+              {t.redemarre}
+            </Alerte>
+          ) : null}
+          <details class="aide-fichier">
+            <summary>{t.ouEstMonFichier}</summary>
+            <ul class="liste">
+              <li>{aide.whatsapp}</li>
+              <li>{aide.email}</li>
+              <li>{aide.telecharge[ctx.plateforme]}</li>
+              <li>{aide.cle}</li>
+              <li>{aide.nom}</li>
+            </ul>
+          </details>
+        </div>
+      ) : null}
 
       {erreur ? (
         <Alerte type="danger" role="alert">
@@ -134,13 +208,21 @@ function RestaurerSauvegarde() {
 
       {fichier && !ouverte ? (
         <form onSubmit={(e) => void verifier(e)}>
+          <EtapeTitre numero={2} total={3} titre={t.etapeMotDePasseRestauration} />
           <Alerte type="info">
             <h3>{t.apercuTitre}</h3>
             <p>{nomFichier}</p>
             <p>{t.apercuEspace(ESPACES[fichier.entete.espace].libelle)}</p>
-            <p>{t.apercuDate(formaterDateHeure(fichier.entete.creeLe))}</p>
+            <p>
+              <strong>{t.apercuDate(formaterDateHeure(fichier.entete.creeLe))}</strong>
+            </p>
             <p>{t.apercuVersion(fichier.entete.versionApplication)}</p>
           </Alerte>
+          {plusAncienne ? (
+            <Alerte type="attention" role="status">
+              {t.plusAncienne}
+            </Alerte>
+          ) : null}
           <div class="champ">
             <label for="mdp-restauration">{t.motDePasseSauvegarde}</label>
             <ChampMotDePasse
@@ -159,6 +241,9 @@ function RestaurerSauvegarde() {
             <button type="submit" disabled={enCours || texteFichier === null}>
               {t.boutonVerifier}
             </button>
+            <button type="button" class="secondaire" disabled={enCours} onClick={reinitialiser}>
+              {t.boutonAutreFichier}
+            </button>
           </div>
           {enCours ? (
             <Alerte type="info" role="status">
@@ -170,11 +255,13 @@ function RestaurerSauvegarde() {
 
       {ouverte ? (
         <div>
+          <EtapeTitre numero={3} total={3} titre={t.etapeConfirmer} />
           <Alerte type="succes" role="status">
             <p>
               <strong>{t.verifieeTitre}</strong>
             </p>
             <p>{t.verifieeContenu(decrire(ouverte.resume))}</p>
+            <p>{t.rienChange}</p>
           </Alerte>
           <Alerte type="attention">
             <strong>{t.avertissementRemplacement(ctx.nomAffiche)}</strong>
@@ -190,31 +277,81 @@ function RestaurerSauvegarde() {
         </div>
       ) : null}
 
-      {succes ? (
-        <Alerte type="succes" role="status">
-          {succes}
-        </Alerte>
+      {!fichier ? (
+        <div class="actions">
+          <button type="button" class="secondaire" onClick={retourAuxActions}>
+            {t.retour}
+          </button>
+        </div>
       ) : null}
+    </section>
+  );
+}
 
+function ChoixAction({ mode }: { mode: ModeSauvegarde }) {
+  const t = fr.sauvegarde.actions[mode];
+  return (
+    <a class="action-carte" href={adresseSauvegarde(mode)}>
+      <strong>{t.titre}</strong>
+      <span>{t.aide}</span>
+    </a>
+  );
+}
+
+function DerniereSauvegarde() {
+  const ctx = useContext(Contexte)!;
+  const t = fr.sauvegarde;
+  if (!ctx.derniereSauvegarde) {
+    return null;
+  }
+  return (
+    <section class="carte" aria-label={t.derniereTitre}>
+      <h2>{t.derniereTitre}</h2>
+      <p>{t.derniereDate(formaterDateHeure(ctx.derniereSauvegarde))}</p>
+      {ctx.dernierFichier ? (
+        <div>
+          <p>{t.derniereFichier(ctx.dernierFichier.nom)}</p>
+          <p class="aide">{t.derniereLieu[ctx.dernierFichier.moyen]}</p>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function FamillesDeCopies() {
+  const t = fr.sauvegarde;
+  return (
+    <section class="carte" aria-label={t.deuxFamillesTitre}>
+      <h2>{t.deuxFamillesTitre}</h2>
+      <ul class="liste">
+        <li>{t.familleCopie(JOURS_CONSERVATION_COPIES_TEMPORAIRES)}</li>
+        <li>{t.familleEspace}</li>
+        <li>{t.familleSauvegardes}</li>
+      </ul>
     </section>
   );
 }
 
 export function Sauvegarde() {
   const t = fr.sauvegarde;
+  const mode = useModeSauvegarde();
   return (
     <div>
       <h1>{t.titre}</h1>
-      <section class="carte" aria-label={t.deuxFamillesTitre}>
-        <h2>{t.deuxFamillesTitre}</h2>
-        <ul class="liste">
-          <li>{t.familleSauvegardes}</li>
-          <li>{t.familleCopie(JOURS_CONSERVATION_COPIES_TEMPORAIRES)}</li>
-        </ul>
-      </section>
-      <CreerSauvegarde />
-      <RestaurerSauvegarde />
-      <CopieTemporaire />
+      {mode === 'sauvegarder' || mode === 'transferer' ? <CreerFichier action={mode} /> : null}
+      {mode === 'recuperer' ? <RestaurerSauvegarde /> : null}
+      {mode === null ? (
+        <div>
+          <div class="actions-grandes">
+            <ChoixAction mode="sauvegarder" />
+            <ChoixAction mode="transferer" />
+            <ChoixAction mode="recuperer" />
+          </div>
+          <DerniereSauvegarde />
+          <CopieTemporaire />
+          <FamillesDeCopies />
+        </div>
+      ) : null}
     </div>
   );
 }

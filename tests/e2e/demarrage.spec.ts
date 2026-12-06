@@ -17,11 +17,17 @@ test.describe('démarrage et installation', () => {
     await expect(page).toHaveTitle(/KOMBIEN/);
     // Politique de sécurité : le site ne charge que ses propres fichiers (et aucune violation n'est signalée ci-dessous).
     await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute('content', /default-src 'self'/);
-    for (const titre of ['Sauvegarde', 'Stockage sur cet appareil', 'Installation', 'Sans connexion']) {
+    // Accueil épuré (étape 1.2A) : seulement la sauvegarde et le stockage ; plus de cartes « Installation » ni « Sans connexion ».
+    for (const titre of ['Sauvegarde', 'Stockage sur cet appareil']) {
       await expect(page.getByRole('region', { name: titre })).toBeVisible();
     }
-    // Chaque carte d'état dit son état avec un mot (pas seulement une couleur).
-    await expect(page.getByRole('region', { name: 'Sauvegarde' }).getByText('À faire')).toBeVisible();
+    for (const titre of ['Installation', 'Sans connexion']) {
+      await expect(page.getByRole('region', { name: titre })).toHaveCount(0);
+    }
+    // Chaque carte d'état dit son état avec un mot (pas seulement une couleur) ; rien à sauvegarder : pas de bouton inutile.
+    await expect(page.getByRole('region', { name: 'Sauvegarde' }).getByText('Info')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Sauvegarde' }).getByText('Il n\'y a rien à sauvegarder pour l\'instant.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Sauvegarder maintenant' })).toHaveCount(0);
     expect(erreurs).toEqual([]);
   });
 
@@ -60,15 +66,21 @@ test.describe('démarrage et installation', () => {
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Accueil', level: 1 })).toBeVisible();
     await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
-    await expect(page.getByText('KOMBIEN fonctionne même sans internet.')).toBeVisible();
+    // Plus d'explication permanente sur l'accueil : le repère discret n'apparaît qu'en l'absence de connexion.
+    await expect(page.getByTestId('repere-hors-connexion')).toHaveText('');
 
     await context.setOffline(true);
+    await expect(page.getByTestId('repere-hors-connexion')).toContainText('Hors connexion');
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Accueil', level: 1 })).toBeVisible();
-    await expect(page.getByText('Vous n\'êtes pas connecté à internet.')).toBeVisible();
+    await expect(page.getByTestId('repere-hors-connexion')).toContainText('Hors connexion · tout fonctionne');
     await page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link', { name: 'Sauvegarde' }).click();
     await expect(page.getByRole('heading', { name: 'Sauvegarde', level: 1 })).toBeVisible();
     await context.setOffline(false);
+    await expect(page.getByTestId('repere-hors-connexion')).toHaveText('');
+    // L'explication complète reste disponible dans Réglages > À propos.
+    await page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link', { name: 'Réglages' }).click();
+    await expect(page.getByText('KOMBIEN fonctionne même sans internet.')).toBeVisible();
   });
 
   test('ne déborde jamais de l\'écran (largeur du téléphone) sur toutes les pages', async ({ page }) => {

@@ -8,6 +8,7 @@ import {
   ITERATIONS_MIN,
   lireFichier,
   nomFichierSauvegarde,
+  prefixeFichier,
 } from '../../src/backup/format';
 
 async function exemple(): Promise<Record<string, unknown>> {
@@ -85,10 +86,40 @@ describe('lecture du fichier de sauvegarde', () => {
 });
 
 describe('nom du fichier', () => {
-  it('utilise la date du calendrier local, jamais l\'heure UTC', () => {
+  it('utilise la date française et l\'heure du calendrier LOCAL, jamais l\'heure UTC', () => {
     const date = new Date(2026, 11, 4, 23, 59); // 4 décembre 2026, 23 h 59, heure locale
     expect(dateLocaleIso(date)).toBe('2026-12-04');
-    expect(nomFichierSauvegarde('reel', date)).toBe('budget-reel-2026-12-04.kombien');
-    expect(nomFichierSauvegarde('demo', new Date(2027, 0, 5))).toBe('budget-demo-2027-01-05.kombien');
+    expect(nomFichierSauvegarde('reel', date)).toBe('KOMBIEN-04-12-26-23h59.kombien');
+  });
+
+  it('suit exactement les exemples validés par le propriétaire (6 décembre 2026, 14 h 30)', () => {
+    const date = new Date(2026, 11, 6, 14, 30);
+    expect(nomFichierSauvegarde('reel', date)).toBe('KOMBIEN-06-12-26-14h30.kombien');
+    expect(nomFichierSauvegarde('test', date)).toBe('TEST-06-12-26-14h30.kombien');
+    expect(nomFichierSauvegarde('demo', date)).toBe('DEMO-06-12-26-14h30.kombien');
+  });
+
+  it('complète les nombres à deux chiffres (minuit, 1er janvier, année 2027)', () => {
+    expect(nomFichierSauvegarde('reel', new Date(2027, 0, 5, 0, 5))).toBe('KOMBIEN-05-01-27-00h05.kombien');
+  });
+
+  it('ne contient que des caractères sûrs : lettres, chiffres, tirets, « h » et l\'extension', () => {
+    for (const espace of ['reel', 'demo', 'test'] as const) {
+      const nom = nomFichierSauvegarde(espace, new Date(2026, 11, 6, 9, 7));
+      expect(nom).toMatch(/^[A-Z]+-\d{2}-\d{2}-\d{2}-\d{2}h\d{2}\.kombien$/);
+    }
+  });
+
+  it('deux sauvegardes à des minutes différentes ont des noms différents et se classent dans l\'ordre du nom pour une même journée', () => {
+    const a = nomFichierSauvegarde('reel', new Date(2026, 11, 6, 9, 5));
+    const b = nomFichierSauvegarde('reel', new Date(2026, 11, 6, 14, 30));
+    expect(a).not.toBe(b);
+    expect([b, a].sort()).toEqual([a, b]);
+  });
+
+  it('ne dépend d\'aucune information personnelle : seul l\'espace (réel, démonstration, test) change le début du nom', () => {
+    expect(prefixeFichier('reel')).toBe('KOMBIEN');
+    expect(prefixeFichier('demo')).toBe('DEMO');
+    expect(prefixeFichier('test')).toBe('TEST');
   });
 });
