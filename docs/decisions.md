@@ -142,7 +142,7 @@ alors que `canShare()` répond « oui ». Analyse complète : `KOMBIEN_Analyse_R
 | --- | --- | --- | --- |
 | Q1 | Corrections du lot B0 | OUI | Livrées en 0.1.3 (ci-dessous). |
 | Q2 | « Transférer » : téléchargement guidé sous Chrome et Edge | OUI | La feuille de partage n'est plus proposée sur Android ni sur ordinateur ; seul **iPhone/iPad** la garde (non testé). |
-| Q3 | Ouverture directe par double-clic sur ordinateur (lot B1) | OUI | **Pas encore commencé** : présentation des résultats du B0 d'abord. |
+| Q3 | Ouverture directe par double-clic sur ordinateur (lot B1) | OUI | Autorisé le 6 déc. (20:28Z) après les essais du B0 ; livré en **0.1.4** (ci-dessous). |
 | Q4 | Réception par « Partager → KOMBIEN » sur Android (lot B2) : expérimentation, puis validation selon les résultats | OUI | **Pas encore commencé.** **B2 est abandonné** si la réception directe n'est pas assez fiable sur Android. |
 | Q5 | Option « Passer à Mon budget et continuer » | **Retirée** | Non développée. |
 
@@ -151,7 +151,7 @@ Consignes impératives du propriétaire : préserver le **sélecteur de fichiers
 **ne pas réinstaller l'application sans sauvegarde préalable** ; **ne pas contourner les restrictions avec des fichiers `.txt`** ; aucun frais ; aucune fonctionnalité non demandée ;
 pas d'étape 2 sans autorisation ; ne jamais fusionner à la place du propriétaire.
 
-### Lot B0 (seul lot autorisé à ce stade)
+### Lot B0 (livré en 0.1.3, fusionné)
 - **A1** : « Transférer » ne tente plus le partage direct hors iPhone/iPad ; téléchargement guidé en trois étapes (déjà validé). Aucun changement du fichier : type `application/octet-stream`, extension `.kombien`.
 - **A2** : dépannage : « Feuille de partage : annoncée possible… (ce n'est pas une garantie) » au lieu d'« accepté » ; ligne « Dernier partage réel » (date, nature, résultat, nom de l'erreur, durée ; **aucune donnée personnelle**).
 - **A3** : dépannage : « Ouverture d'un fichier par double-clic » annoncée seulement sur ordinateur (Chrome pour Android ne gère pas l'association de fichiers).
@@ -164,6 +164,20 @@ pas d'étape 2 sans autorisation ; ne jamais fusionner à la place du propriéta
 - Les vraies feuilles de partage et WhatsApp ne sont pas testables automatiquement : les tests les **simulent**.
 - La feuille « Google / Google Wallet » observée sur Android reste **inexpliquée** (un partage refusé en 10 ms ne devrait rien afficher) : journal complet demandé au propriétaire.
 - iPhone : **non testé** ; le transfert par e-mail ou clé USB, le rappel à échéance réelle, la purge à 30 jours et les **cinq essais consécutifs** par méthode restent à faire sur appareils réels.
+
+### Lot B1 — ouverture directe sur ordinateur (version 0.1.4)
+
+Autorisé par le propriétaire le 6 décembre 2026 (20:28Z). **B2 et l'étape 2 ne sont pas commencés.**
+- **Manifeste** : `file_handlers` déclare l'extension `.kombien` (ordinateur Chrome/Edge 102+, application installée). Aucun effet sur Android ni iPhone.
+- **Réception** (`src/platform/fichier-recu.ts`) : `launchQueue` remet le fichier **en mémoire seulement** (jamais enregistré, aucun réseau). La page « Récupérer mes données » le prend **une seule fois**.
+- **Aucune restauration automatique** : le fichier ouvert suit exactement le même parcours qu'un fichier choisi à la main (aperçu du contenu, mot de passe, vérification, confirmation explicite, copie de sécurité temporaire).
+  Un fichier invalide, un mauvais mot de passe ou plusieurs fichiers à la fois sont traités avec un message clair (seul le premier fichier est pris).
+- **Sélecteur de fichiers inchangé** (Android compris) : mêmes champ, étiquette et absence de filtre de types ; le code de lecture a seulement été extrait en une fonction commune.
+- **Format, chiffrement, restauration, migration** : inchangés depuis la 0.1.1. Compatibilité des anciennes sauvegardes conservée (tests existants).
+- **Dépannage** : l'ancienne ligne « Ouverture d'un fichier par double-clic » reste valable ; un événement d'ouverture est noté dans le journal local (sans nom de fichier ni donnée personnelle).
+- **Mise à jour d'une application déjà installée** : le navigateur applique le nouveau manifeste à la **fermeture de toutes les fenêtres** ; la première ouverture par double-clic peut demander une autorisation, et Windows peut demander « Ouvrir avec ». **Sauvegarder avant toute réinstallation.**
+- **Limites** : le vrai double-clic du système d'exploitation n'est **pas testable automatiquement** (simulé par un faux `launchQueue`) ; seuls les essais du propriétaire le prouvent. Android : pas d'association de fichiers dans Chrome (B2 = « Partager → application », non commencé). iPhone : non testé.
+- **Version** : 0.1.4 (une version par lot).
 
 ### Points de vigilance à respecter pour les règles financières v2 (étape 2)
 
