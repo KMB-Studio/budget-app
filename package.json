@@ -1,6 +1,6 @@
 {
   "name": "budget-app",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "type": "module",
   "description": "KOMBIEN — application de gestion de budget (étape 1 : socle installable et sauvegarde chiffrée)",

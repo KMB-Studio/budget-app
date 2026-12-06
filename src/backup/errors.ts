@@ -19,7 +19,7 @@ export type CodeErreurSauvegarde =
 
 export const MESSAGES_ERREUR: Record<CodeErreurSauvegarde, string> = {
   FICHIER_INVALIDE:
-    `Ce fichier n'est pas une sauvegarde ${NOM_APPLICATION} valide. Choisissez un fichier se terminant par « .kombien ».`,
+    `Ce fichier n'est pas une sauvegarde ${NOM_APPLICATION} valide : son contenu est invalide, abîmé ou modifié. Vos données actuelles n'ont pas été modifiées.`,
   FORMAT_TROP_RECENT:
     `Cette sauvegarde a été créée par une version plus récente de ${NOM_APPLICATION}. Mettez l'application à jour, puis réessayez.`,
   SCHEMA_TROP_RECENT:

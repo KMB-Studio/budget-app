@@ -143,7 +143,7 @@ alors que `canShare()` répond « oui ». Analyse complète : `KOMBIEN_Analyse_R
 | Q1 | Corrections du lot B0 | OUI | Livrées en 0.1.3 (ci-dessous). |
 | Q2 | « Transférer » : téléchargement guidé sous Chrome et Edge | OUI | La feuille de partage n'est plus proposée sur Android ni sur ordinateur ; seul **iPhone/iPad** la garde (non testé). |
 | Q3 | Ouverture directe par double-clic sur ordinateur (lot B1) | OUI | Autorisé le 6 déc. (20:28Z) après les essais du B0 ; livré en **0.1.4** (ci-dessous). |
-| Q4 | Réception par « Partager → KOMBIEN » sur Android (lot B2) : expérimentation, puis validation selon les résultats | OUI | **Pas encore commencé.** **B2 est abandonné** si la réception directe n'est pas assez fiable sur Android. |
+| Q4 | Réception par « Partager → KOMBIEN » sur Android (lot B2) : expérimentation, puis validation selon les résultats | OUI | Expérimentation autorisée le 6 déc. (21:17Z) ; livrée en **0.1.5** (ci-dessous). **B2 est abandonné** si la réception directe n'est pas assez fiable sur Android. |
 | Q5 | Option « Passer à Mon budget et continuer » | **Retirée** | Non développée. |
 
 Consignes impératives du propriétaire : préserver le **sélecteur de fichiers Android actuel** ; conserver le **format `.kombien`** et sa compatibilité ; maintenir **toutes les protections** ;
@@ -178,6 +178,24 @@ Autorisé par le propriétaire le 6 décembre 2026 (20:28Z). **B2 et l'étape 2 
 - **Mise à jour d'une application déjà installée** : le navigateur applique le nouveau manifeste à la **fermeture de toutes les fenêtres** ; la première ouverture par double-clic peut demander une autorisation, et Windows peut demander « Ouvrir avec ». **Sauvegarder avant toute réinstallation.**
 - **Limites** : le vrai double-clic du système d'exploitation n'est **pas testable automatiquement** (simulé par un faux `launchQueue`) ; seuls les essais du propriétaire le prouvent. Android : pas d'association de fichiers dans Chrome (B2 = « Partager → application », non commencé). iPhone : non testé.
 - **Version** : 0.1.4 (une version par lot).
+
+### Version 0.1.5 — deux petites corrections du lot B1 et expérimentation du lot B2
+
+Essais B1 du propriétaire (6 déc., Windows + Samsung Android) : 14 essais réussis. Autorisation du 6 décembre (21:17Z) : corriger les deux petites anomalies **sans multiplier les versions** (donc dans la 0.1.5), et **expérimenter B2**. **L'étape 2 n'est pas commencée.**
+
+**Correction 1 — deux fichiers ouverts ensemble, aucun avertissement.** Cause **non démontrée** ; hypothèse : sous Windows, ouvrir deux fichiers à la fois lance l'application une fois **par fichier** ; le navigateur donne alors **deux lancements d'un seul fichier** (et non un lancement de deux fichiers), si bien que le seul cas prévu en 0.1.4 (« plusieurs fichiers dans un lancement ») ne se déclenchait pas. Correctif : les lancements séparés de **moins de 3 secondes** sont regroupés ; le **premier fichier est gardé** et un avertissement apparaît (même si le fichier est déjà affiché). Chaque lancement est noté dans le journal de dépannage (rang, nombre de fichiers, délai depuis le précédent) pour **mesurer** la cause à la prochaine ouverture groupée. Si le navigateur ne livre en réalité qu'un seul des deux lancements, l'application ne peut pas le savoir : aucun avertissement n'est alors possible.
+
+**Correction 2 — message d'un fichier invalide.** « Ce fichier n'est pas une sauvegarde KOMBIEN valide : son contenu est invalide, abîmé ou modifié. Vos données actuelles n'ont pas été modifiées. » (l'ancienne consigne « Choisissez un fichier se terminant par .kombien » est supprimée).
+
+**Lot B2 — « Partager → KOMBIEN » sur Android (EXPÉRIMENTAL).**
+- **Manifeste** : `share_target` (POST multipart, champ `fichier`, extension `.kombien` et type `application/octet-stream`). Le type générique fait apparaître KOMBIEN pour d'autres fichiers sans type connu : ils sont refusés clairement (contenu invalide).
+- **Service worker** (`src/sw.ts`) : intercepte l'envoi (GitHub Pages ne peut pas le traiter), **sans aucun réseau**, pose le **premier fichier** dans un **cache temporaire** (`kombien-partage-recu`) puis redirige vers « Récupérer mes données ». Le service worker ne restaure rien.
+- **Page** (`src/platform/fichier-recu.ts`) : lit le fichier, **vide le cache aussitôt**, retire le paramètre technique de l'adresse, puis applique le **même parcours** qu'un fichier choisi à la main (aperçu, mot de passe, vérification, confirmation explicite, copie de sécurité temporaire). **Jamais de restauration automatique.** À **chaque démarrage normal**, tout fichier resté dans ce cache est supprimé.
+- **Écart assumé avec le double-clic** : le fichier partagé passe brièvement (quelques secondes, jusqu'à la lecture par la page) par un **cache du navigateur**, car la page ne peut pas recevoir directement le fichier d'un envoi POST. Il s'agit du fichier **déjà chiffré** de l'utilisateur ; il n'est jamais envoyé nulle part. Si l'application est fermée avant la lecture, il est supprimé au démarrage suivant.
+- **Inchangés** : sélecteur de fichiers Android, format `.kombien`, chiffrement, migrations, hors connexion, bouton « Choisir un fichier ». Pas de `.txt`, pas de contournement.
+- **Critères d'abandon** (à confirmer par le propriétaire d'après ses essais) : si KOMBIEN n'apparaît pas dans la feuille de partage, si le fichier n'arrive pas de façon régulière (par exemple 5 essais consécutifs par application d'origine : WhatsApp, Fichiers, Gmail), ou si la mise à jour de l'application installée l'oblige à la réinstaller, **B2 est abandonné** et la récupération manuelle reste la méthode. Ce serait alors du code à retirer sans toucher au reste.
+- **Limites** : la vraie feuille de partage d'Android, le WebAPK, WhatsApp et la mise à jour de l'application installée **ne sont pas testables ici** ; mes tests envoient un vrai formulaire multipart au service worker (réception, cache, redirection, vidage, hors connexion) mais **ne prouvent pas** la fiabilité sur le téléphone. L'application installée doit d'abord être **mise à jour** (bouton « Mettre à jour »), puis Android met à jour l'installation à son rythme (au lancement, au plus une fois par jour environ, téléphone en charge et sur Wi-Fi). **Ne jamais réinstaller sans sauvegarde.**
+- **Version** : 0.1.5 (corrections + B2, une seule version).
 
 ### Points de vigilance à respecter pour les règles financières v2 (étape 2)
 

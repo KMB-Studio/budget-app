@@ -102,6 +102,15 @@ export default defineConfig({
         // Ordinateur (Chrome et Edge, application installée) : double-clic sur un fichier « .kombien » → KOMBIEN s'ouvre sur « Récupérer mes données ».
         // Ignoré par Android et iPhone. Le fichier n'est JAMAIS restauré automatiquement (voir src/platform/fichier-recu.ts).
         file_handlers: [{ action: BASE, accept: { 'application/octet-stream': ['.kombien'] } }],
+        // Android (Chrome, application installée) : « Partager → KOMBIEN » depuis WhatsApp, Fichiers, etc. (lot B2, EXPÉRIMENTAL).
+        // GitHub Pages ne sait pas recevoir un POST : c'est le service worker (src/sw.ts) qui intercepte « partage-recu ».
+        // Le fichier n'est JAMAIS restauré automatiquement (voir src/platform/fichier-recu.ts).
+        share_target: {
+          action: `${BASE}partage-recu`,
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: { files: [{ name: 'fichier', accept: ['.kombien', 'application/octet-stream'] }] },
+        },
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
