@@ -1,26 +1,22 @@
 {
   "synthetique": true,
-  "description": "Sauvegarde chiffrée au format de la version 0.1.1 (étape 1.1), données INVENTÉES. Le format est identique à celui de la 0.1.0 ; seul le nom du fichier a changé depuis. Elle doit rester restaurable après chaque évolution. Ne jamais la régénérer avec une version plus récente.",
+  "description": "Sauvegarde chiffrée PRODUITE PAR LE CODE DE LA VERSION 0.1.1 (étape 1.1, commit de fusion a16c3c5, avec son propre code d'export), données INVENTÉES. Elle remplace une copie recréée avec un code plus récent. Elle doit rester restaurable après chaque évolution. Ne jamais la régénérer avec une version plus récente.",
   "creeAvecVersion": "0.1.1",
   "espace": "reel",
-  "motDePasseDeTest": "mot-de-passe-etape-un-un",
+  "motDePasseDeTest": "mot-de-passe-essai-011",
   "contenuAttendu": {
     "parametres": [
       {
-        "cle": "nomAffiche",
-        "valeur": "Budget de test Exemple"
+        "cle": "date",
+        "valeur": {
+          "date": "2026-12-05T10:00:00.000Z"
+        }
       },
       {
-        "cle": "liste",
-        "valeur": [
-          1,
-          2,
-          {
-            "x": "é"
-          }
-        ]
+        "cle": "nomAffiche",
+        "valeur": "Budget Exemple Réel 0.1.1"
       }
     ]
   },
-  "fichier": "{\n \"format\": \"kombien-sauvegarde\",\n \"versionFormat\": 1,\n \"algorithme\": \"AES-256-GCM\",\n \"derivation\": {\n  \"nom\": \"PBKDF2-HMAC-SHA256\",\n  \"iterations\": 600000,\n  \"sel\": \"+nfMG5eTKPCRS0ZvvE+UiQ==\"\n },\n \"iv\": \"oksmJi40MDIBJ2wk\",\n \"compression\": \"aucune\",\n \"espace\": \"reel\",\n \"versionSchema\": 1,\n \"versionApplication\": \"0.1.1\",\n \"creeLe\": \"2026-12-05T10:30:00.000Z\",\n \"contenu\": \"1oxDXvHjTsVgjA9wCfbVi2kGZ60cZDaMl8yEVFiap0vpqRBR8kG9+kRfrTTXq/3xubkhSU14R1p7UVIfdEQsDGJGxDkRvRiLudT3MFeapjSoFZKp6AhnKIm61GwFa/VrTKcbyVqCyVMDjK1Qix0UKx9g/DnN1aS8jFP8Mnx/vSTyin4su4wC4uEKG4BHOM3GcvOxANel8K/5D0oyW84=\"\n}"
+  "fichier": "{\n \"format\": \"kombien-sauvegarde\",\n \"versionFormat\": 1,\n \"algorithme\": \"AES-256-GCM\",\n \"derivation\": {\n  \"nom\": \"PBKDF2-HMAC-SHA256\",\n  \"iterations\": 600000,\n  \"sel\": \"VclX1CJAQdbG2Dlby6oChg==\"\n },\n \"iv\": \"FfgPbvksVN3I2GQr\",\n \"compression\": \"aucune\",\n \"espace\": \"reel\",\n \"versionSchema\": 1,\n \"versionApplication\": \"0.1.1\",\n \"creeLe\": \"2026-12-06T16:54:49.600Z\",\n \"contenu\": \"g7m+6Q+chYSP1HouyYiGkH7Yqi6QqHAMuBJumu0J6DXFwI+bANi7IV/rQqC25Mu3SOl3cbsXurRjLN/9XIa2PVr3jOHT4wd7Ruac+VJjwRB4C+gynKhv/0hs+tLoNuiZneP8thvm6wSs7Jth7prUz/oHXcCT93vgFD4l6uzXi3PtRhKgdOZAabrKklyPDkquO5gWtBInKNa+xdJLCYMPiEuISayUR9ZsWJ7vEEGH3AXzMoirHdmJ2qUM7ELF0CVr39+N\"\n}"
 }

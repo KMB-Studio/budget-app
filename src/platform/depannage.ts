@@ -4,6 +4,7 @@
 // qui décide de copier le texte pour le montrer à quelqu'un.
 
 import { VERSION_APPLICATION } from '../config/app-config';
+import { lireDernierPartage } from '../storage/preferences';
 import { detecterPlateforme, estInstallee } from './capabilities';
 
 const CLE_JOURNAL = 'kombien:journal';
@@ -92,6 +93,11 @@ export function redemarreePendantSelecteur(maintenant: number = Date.now()): boo
   return Number.isFinite(valeur) && valeur > 0 && maintenant - valeur >= 0 && maintenant - valeur <= DELAI_REDEMARRAGE_SELECTEUR_MS;
 }
 
+function dateHeureLocale(date: Date): string {
+  const deux = (n: number): string => String(n).padStart(2, '0');
+  return `${deux(date.getDate())}/${deux(date.getMonth() + 1)}/${date.getFullYear()} ${deux(date.getHours())}:${deux(date.getMinutes())}`;
+}
+
 function oui(valeur: boolean): string {
   return valeur ? 'oui' : 'non';
 }
@@ -115,14 +121,32 @@ export async function construireRapport(donnees: DonneesRapport): Promise<string
   let partage = 'indisponible';
   if (nav && typeof nav.canShare === 'function' && typeof nav.share === 'function') {
     try {
-      partage = nav.canShare({ files: [essai] }) ? 'accepté pour un fichier .kombien' : 'refusé pour un fichier .kombien';
+      partage = nav.canShare({ files: [essai] })
+        ? 'annoncée possible pour un fichier .kombien (ce n\'est pas une garantie : Chrome peut refuser ensuite)'
+        : 'refusée pour un fichier .kombien';
     } catch {
       partage = 'erreur lors du test';
     }
   }
   lignes.push(`Feuille de partage : ${partage}`);
+  let dernier = 'aucun essai enregistré';
+  try {
+    const p = await lireDernierPartage();
+    if (p) {
+      const issue = p.resultat === 'reussi' ? 'réussi' : p.resultat === 'annule' ? 'annulé' : `refusé${p.erreur ? ` (${p.erreur})` : ''}`;
+      dernier = `${dateHeureLocale(new Date(p.date))} · ${p.nature === 'essai-texte' ? 'essai avec un fichier texte' : 'fichier de sauvegarde'} · ${issue} · ${p.dureeMs} ms`;
+    }
+  } catch {
+    dernier = 'illisible';
+  }
+  lignes.push(`Dernier partage réel : ${dernier}`);
   lignes.push(`Fenêtre « Enregistrer sous » : ${typeof window !== 'undefined' && typeof (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function' ? 'disponible' : 'non disponible'}`);
-  lignes.push(`Ouverture directe d'un fichier (ordinateur) : ${typeof window !== 'undefined' && 'launchQueue' in window ? 'disponible' : 'non disponible'}`);
+  // « launchQueue » existe aussi dans Chrome pour Android, qui ne sait pourtant PAS ouvrir un fichier par double-clic :
+  // on ne l'annonce donc que sur ordinateur.
+  const ouvertureDirecte = typeof window !== 'undefined' && 'launchQueue' in window && detecterPlateforme() === 'ordinateur';
+  lignes.push(
+    `Ouverture d'un fichier par double-clic : ${ouvertureDirecte ? 'possible avec ce navigateur (si l\'application est installée)' : 'non prise en charge sur cet appareil'}`,
+  );
   let installees = 'non disponible';
   if (nav && typeof (nav as Navigator & { getInstalledRelatedApps?: unknown }).getInstalledRelatedApps === 'function') {
     try {

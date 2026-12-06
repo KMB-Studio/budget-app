@@ -3,6 +3,7 @@
 import { useContext, useState } from 'preact/hooks';
 import { fr } from '../i18n/fr';
 import { construireRapport, viderJournal } from '../platform/depannage';
+import { essayerPartageTexte, partageDisponible } from '../platform/essai-partage';
 import { Alerte } from './composants';
 import { Contexte } from './contexte';
 
@@ -20,6 +21,29 @@ export function InformationsDepannage() {
       setTexte(await construireRapport({ pretHorsConnexion: ctx.etatPwa.pretHorsConnexion, installee: ctx.installee }));
     } finally {
       setEnCours(false);
+    }
+  };
+
+  const [essaiEnCours, setEssaiEnCours] = useState(false);
+  const [messageEssai, setMessageEssai] = useState<string | null>(null);
+
+  // Doit partir DIRECTEMENT du clic : la feuille de partage exige un geste de l'utilisateur.
+  const essayerPartage = async (): Promise<void> => {
+    if (essaiEnCours) {
+      return;
+    }
+    setEssaiEnCours(true);
+    setMessageEssai(null);
+    try {
+      const essai = await essayerPartageTexte();
+      setMessageEssai(
+        essai.resultat === 'reussi' ? t.essaiPartageReussi : essai.resultat === 'annule' ? t.essaiPartageAnnule : t.essaiPartageRefuse(essai.erreur ?? ''),
+      );
+      if (texte !== null) {
+        await afficher();
+      }
+    } finally {
+      setEssaiEnCours(false);
     }
   };
 
@@ -67,6 +91,22 @@ export function InformationsDepannage() {
           </div>
         </div>
       )}
+      {partageDisponible() ? (
+        <div class="essai-partage">
+          <h3>{t.essaiPartageTitre}</h3>
+          <p class="aide">{t.essaiPartageTexte}</p>
+          <div class="actions">
+            <button type="button" class="secondaire" disabled={essaiEnCours} onClick={() => void essayerPartage()}>
+              {t.essaiPartageBouton}
+            </button>
+          </div>
+          {messageEssai ? (
+            <Alerte type="info" role="status">
+              {messageEssai}
+            </Alerte>
+          ) : null}
+        </div>
+      ) : null}
       {enCours ? (
         <Alerte type="info" role="status">
           {t.depannageCalcul}

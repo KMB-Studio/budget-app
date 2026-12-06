@@ -8,6 +8,7 @@ import {
   redemarreePendantSelecteur,
   viderJournal,
 } from '../../src/platform/depannage';
+import { ecrireDernierPartage } from '../../src/storage/preferences';
 
 function fausseSession(): void {
   const m = new Map<string, string>();
@@ -76,10 +77,40 @@ describe('rapport de dépannage', () => {
     noter('enregistrement : téléchargement lancé (12 ms)');
     const rapport = await construireRapport({ pretHorsConnexion: true, installee: false });
     expect(rapport).toContain('Version de l\'application');
-    expect(rapport).toContain('refusé pour un fichier .kombien');
+    expect(rapport).toContain('Feuille de partage : refusée pour un fichier .kombien');
+    expect(rapport).toContain('Dernier partage réel : aucun essai enregistré');
     expect(rapport).toContain('Fenêtre « Enregistrer sous » : non disponible');
     expect(rapport).toContain('réseau annoncé : non');
     expect(rapport).toContain('téléchargement lancé (12 ms)');
     expect(rapport).not.toMatch(/mot de passe|@/i);
+  });
+
+  it('ne dit plus « accepté » sans réserve : canShare() annonce, il ne garantit rien', async () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
+    vi.stubGlobal('navigator', { userAgent: 'Navigateur de test', onLine: true, canShare: () => true, share: () => Promise.resolve() });
+    const rapport = await construireRapport({ pretHorsConnexion: true, installee: false });
+    expect(rapport).toContain('annoncée possible pour un fichier .kombien');
+    expect(rapport).toContain('ce n\'est pas une garantie');
+    expect(rapport).not.toMatch(/accepté pour un fichier/);
+  });
+
+  it('affiche le dernier partage réel : date, nature, résultat, nom de l\'erreur, durée', async () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
+    vi.stubGlobal('navigator', { userAgent: 'Navigateur de test', onLine: true });
+    await ecrireDernierPartage({ date: new Date(2026, 11, 6, 15, 57, 32).toISOString(), nature: 'sauvegarde', resultat: 'refuse', erreur: 'NotAllowedError', dureeMs: 10 });
+    const rapport = await construireRapport({ pretHorsConnexion: true, installee: false });
+    expect(rapport).toContain('Dernier partage réel : 06/12/2026 15:57 · fichier de sauvegarde · refusé (NotAllowedError) · 10 ms');
+  });
+
+  it('« ouverture par double-clic » n\'est annoncée que sur ordinateur, jamais sur Android (où elle n\'existe pas)', async () => {
+    const androidChrome = 'Mozilla/5.0 (Linux; Android 14; SM-S911B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36';
+    const ordinateur = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false }), launchQueue: {} });
+    vi.stubGlobal('navigator', { userAgent: androidChrome, onLine: true, maxTouchPoints: 5 });
+    expect(await construireRapport({ pretHorsConnexion: true, installee: true })).toContain('Ouverture d\'un fichier par double-clic : non prise en charge sur cet appareil');
+    vi.stubGlobal('navigator', { userAgent: ordinateur, onLine: true, maxTouchPoints: 0 });
+    expect(await construireRapport({ pretHorsConnexion: true, installee: true })).toContain('Ouverture d\'un fichier par double-clic : possible avec ce navigateur');
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) });
+    expect(await construireRapport({ pretHorsConnexion: true, installee: true })).toContain('non prise en charge sur cet appareil');
   });
 });

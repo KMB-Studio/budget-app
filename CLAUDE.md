@@ -22,7 +22,8 @@ Noms de dossiers, de fichiers et conventions techniques : en anglais accepté.
 - Architecture : `docs/architecture.md` — Format des sauvegardes : `docs/format-sauvegarde.md`.
 - Avant d'écrire les règles financières v2 (étape 2) : lire les **points de vigilance** de `docs/decisions.md` (bornes « au moins / au plus » justifiées, trois « restes » bien distingués, jamais de calcul incohérent présenté comme fiable).
 - Copies : les **sauvegardes exportées** de l'utilisateur ne sont **jamais** touchées par l'application ; seules les **copies de sécurité temporaires** internes sont purgées (30 jours).
-- Fiches d'essais : `docs/etape-1-recette.md`, `docs/etape-1-1-recette.md`, `docs/etape-1-2a-recette.md` — signalement de failles : `SECURITY.md`.
+- Fiches d'essais : `docs/etape-1-recette.md`, `docs/etape-1-1-recette.md`, `docs/etape-1-2a-recette.md`, `docs/etape-1-2b-b0-recette.md` — signalement de failles : `SECURITY.md`.
+- Étape 1.2B : décisions Q1-Q5 dans `docs/decisions.md` ; **seul le lot B0 (0.1.3) est autorisé** ; B1 (double-clic ordinateur) et B2 (Partager → KOMBIEN sur Android, abandonné s'il n'est pas assez fiable) : pas avant validation. Jamais de `.txt` pour contourner Chrome ; jamais de restauration automatique.
 - Étape 1.2A (0.1.2) : D1-D10 dans `docs/decisions.md`. **1.2B et étape 2 : pas sans autorisation explicite.** iPhone : toujours « non testé » ; transfert PC → Android : pas validé tant que le propriétaire ne l'a pas essayé.
 
 ## Commandes

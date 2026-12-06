@@ -1,12 +1,15 @@
 // Rangement d'un fichier de sauvegarde sur l'appareil, par le meilleur chemin DISPONIBLE :
 //  1. la fenêtre « Enregistrer sous » du système (ordinateur, Chrome ou Edge) : l'utilisateur choisit le dossier ;
-//  2. la feuille de partage du système, si le navigateur accepte ce fichier (iPhone notamment) ;
-//  3. sinon un téléchargement classique.
+//  2. la feuille de partage du système, SEULEMENT sur iPhone et iPad (« Enregistrer dans Fichiers » / « Envoyer ») ;
+//  3. sinon un téléchargement classique, guidé.
 // Chrome et Edge n'autorisent la feuille de partage que pour une liste fermée de types de fichiers
-// (le fichier « .kombien » n'en fait pas partie) : le téléchargement est donc souvent le chemin réel.
+// (le fichier « .kombien » n'en fait pas partie) : `canShare()` répond pourtant « oui » puis `share()` refuse
+// (constaté sur un Samsung Android, version 0.1.2). On ne propose donc plus ce partage hors iPhone/iPad ; on ne
+// contourne pas la restriction en changeant le type du fichier (décision du propriétaire, 6 décembre 2026).
 // Aucun navigateur ne dit où va un fichier téléchargé : on ne le déclare « enregistré » que si on en est certain.
 
 import { chronometre, noter } from '../platform/depannage';
+import { ecrireDernierPartage } from '../storage/preferences';
 import { peutPartagerUnFichier, type Plateforme } from '../platform/capabilities';
 
 export type Moyen = 'fenetre' | 'partage' | 'telechargement';
@@ -48,7 +51,8 @@ export function moyensDisponibles(fichier: File): MoyensDisponibles {
 
 /**
  * Chemin prévu. « Sauvegarder » : fenêtre « Enregistrer sous » si possible ; sur iPhone et iPad, la feuille de partage
- * (« Enregistrer dans Fichiers ») ; sinon téléchargement. « Transférer » : feuille de partage si le navigateur l'accepte, sinon téléchargement.
+ * (« Enregistrer dans Fichiers ») ; sinon téléchargement. « Transférer » : feuille de partage sur iPhone et iPad seulement
+ * (si le navigateur l'accepte) ; partout ailleurs, téléchargement guidé (Chrome et Edge refusent ce type de fichier).
  */
 export function choisirMoyen(action: Action, dispo: MoyensDisponibles, plateforme: Plateforme): Moyen {
   if (action === 'sauvegarder') {
@@ -60,7 +64,12 @@ export function choisirMoyen(action: Action, dispo: MoyensDisponibles, plateform
     }
     return 'telechargement';
   }
-  return dispo.partage ? 'partage' : 'telechargement';
+  return dispo.partage && plateforme === 'ios' ? 'partage' : 'telechargement';
+}
+
+/** Retient le résultat d'un partage réel pour les informations de dépannage (sans aucune donnée personnelle). */
+function retenirPartage(resultat: 'reussi' | 'annule' | 'refuse', erreur: string | null, dureeMs: number): void {
+  void ecrireDernierPartage({ date: new Date().toISOString(), nature: 'sauvegarde', resultat, erreur, dureeMs }).catch(() => undefined);
 }
 
 function estAnnulation(erreur: unknown): boolean {
@@ -112,14 +121,21 @@ export async function enregistrerFichier(fichier: File, moyen: Moyen): Promise<R
     if (moyen === 'partage') {
       await navigator.share({ files: [fichier], title: fichier.name });
       noter(`enregistrement : feuille de partage terminée (${duree()} ms)`);
+      retenirPartage('reussi', null, duree());
       return { issue: 'partage', moyen: 'partage', nom: fichier.name };
     }
   } catch (erreur) {
     if (estAnnulation(erreur)) {
       noter(`enregistrement : annulé par l'utilisateur (${duree()} ms)`);
+      if (moyen === 'partage') {
+        retenirPartage('annule', null, duree());
+      }
       return { issue: 'annule', moyen, nom: fichier.name };
     }
     noter(`enregistrement : ${moyen} refusé (${decrireErreur(erreur)}, ${duree()} ms) → téléchargement`);
+    if (moyen === 'partage') {
+      retenirPartage('refuse', decrireErreur(erreur), duree());
+    }
   }
   const resultat = telecharger(fichier);
   noter(`enregistrement : téléchargement lancé (${duree()} ms)`);

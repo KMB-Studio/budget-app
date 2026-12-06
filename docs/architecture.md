@@ -61,7 +61,9 @@ Au démarrage (`main.tsx`, `storage/migration-donnees.ts`) :
 ### Rangement des fichiers de sauvegarde (étape 1.2A)
 
 `src/ui/enregistrer-fichier.ts` choisit **à l'exécution** le meilleur chemin disponible : fenêtre « Enregistrer sous » (`showSaveFilePicker`, ordinateur Chrome/Edge),
-feuille de partage (`navigator.share`, seulement si `canShare` accepte le fichier ; iPhone pour « Sauvegarder »), sinon téléchargement. Un chemin refusé retombe sur le téléchargement.
+feuille de partage (`navigator.share`, **iPhone et iPad seulement**, et seulement si `canShare` accepte le fichier), sinon téléchargement. Un chemin refusé retombe sur le téléchargement.
+Depuis la 0.1.3, « Transférer » ne tente plus le partage sur Android ni sur ordinateur : Chrome et Edge ne partagent qu'une liste fermée de types de fichiers (`.kombien` n'en fait pas partie) et `canShare()` répond « oui » à tort.
+On ne contourne pas cette restriction en changeant le type ou l'extension du fichier. `src/platform/essai-partage.ts` ne sert qu'à une **mesure** (petit fichier texte sans donnée) dans les informations de dépannage.
 Les rappels (`src/backup/rappels.ts`) sont de la logique pure testée avec une horloge simulée. Le journal de dépannage (`src/platform/depannage.ts`) reste dans `sessionStorage`
 (40 lignes au plus, aucune donnée personnelle, jamais envoyé).
 
