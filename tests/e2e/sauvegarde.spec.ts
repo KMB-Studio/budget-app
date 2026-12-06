@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { allerA, choisirEspace, creerEtTelechargerSauvegarde, MOT_DE_PASSE, nommerEspace, ouvrirAccueil } from './utilitaires';
+import { allerA, choisirEspace, creerEtTelechargerSauvegarde, MOT_DE_PASSE, nommerEspace, ouvrirAccueil, ouvrirAction } from './utilitaires';
 
 function dossierTemporaire(): string {
   return mkdtempSync(join(tmpdir(), 'kombien-e2e-'));
@@ -11,18 +11,18 @@ function dossierTemporaire(): string {
 test.describe('sauvegarde chiffrée', () => {
   test('exige deux mots de passe identiques et assez longs', async ({ page }) => {
     await ouvrirAccueil(page);
-    await allerA(page, 'Sauvegarde');
+    await ouvrirAction(page, 'Sauvegarder mes données');
     await page.getByLabel('Mot de passe (8 caractères au minimum)').fill('abcdefgh');
     await page.getByLabel('Confirmez le mot de passe').fill('abcdefgx');
-    await page.getByRole('button', { name: 'Créer la sauvegarde' }).click();
+    await page.getByRole('button', { name: 'Créer le fichier' }).click();
     await expect(page.getByRole('alert')).toContainText('Les deux mots de passe ne sont pas identiques.');
-    await expect(page.getByRole('button', { name: 'Enregistrer le fichier' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Télécharger le fichier' })).toHaveCount(0);
 
     // Un mot de passe de moins de 8 caractères est refusé par le formulaire lui-même.
     await page.getByLabel('Mot de passe (8 caractères au minimum)').fill('court');
     await page.getByLabel('Confirmez le mot de passe').fill('court');
-    await page.getByRole('button', { name: 'Créer la sauvegarde' }).click();
-    await expect(page.getByRole('button', { name: 'Enregistrer le fichier' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Créer le fichier' }).click();
+    await expect(page.getByRole('button', { name: 'Télécharger le fichier' })).toHaveCount(0);
   });
 
   test('crée un fichier chiffré, le restaure, et permet d\'annuler la restauration', async ({ page }) => {
@@ -46,7 +46,7 @@ test.describe('sauvegarde chiffrée', () => {
 
     // On change les données, puis on restaure.
     await nommerEspace(page, 'Nom modifié après la sauvegarde');
-    await allerA(page, 'Sauvegarde');
+    await ouvrirAction(page, 'Récupérer mes données');
     await page.locator('#fichier-sauvegarde').setInputFiles(fichier);
     await expect(page.getByText('Espace : Mon budget')).toBeVisible();
 
@@ -75,7 +75,7 @@ test.describe('sauvegarde chiffrée', () => {
 
   test('refuse un fichier qui n\'est pas une sauvegarde', async ({ page }) => {
     await ouvrirAccueil(page);
-    await allerA(page, 'Sauvegarde');
+    await ouvrirAction(page, 'Récupérer mes données');
     await page.locator('#fichier-sauvegarde').setInputFiles({
       name: 'photo.kombien',
       mimeType: 'application/octet-stream',
@@ -93,7 +93,7 @@ test.describe('sauvegarde chiffrée', () => {
     expect(readFileSync(fichier, 'utf-8')).toContain('"espace": "demo"');
 
     await page.getByRole('button', { name: 'Revenir à mon budget' }).click();
-    await allerA(page, 'Sauvegarde');
+    await ouvrirAction(page, 'Récupérer mes données');
     await page.locator('#fichier-sauvegarde').setInputFiles(fichier);
     await expect(page.getByRole('alert')).toContainText('vient de l\'espace « Démonstration »');
     await expect(page.getByRole('alert')).toContainText('ne peut pas être restaurée dans « Mon budget »');
@@ -108,7 +108,7 @@ test.describe('sauvegarde chiffrée', () => {
     const objet = JSON.parse(readFileSync(fichier, 'utf-8')) as Record<string, unknown>;
     objet['creeLe'] = '2020-01-01T00:00:00.000Z';
 
-    await allerA(page, 'Sauvegarde');
+    await ouvrirAction(page, 'Récupérer mes données');
     await page.locator('#fichier-sauvegarde').setInputFiles({
       name: 'modifie.kombien',
       mimeType: 'application/octet-stream',

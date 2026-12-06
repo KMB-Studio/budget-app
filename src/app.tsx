@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { JOURS_AVANT_NOUVELLE_PROPOSITION_INSTALLATION } from './config/app-config';
+import { calculerRappel, espaceContientDonnees, type EtatRappel } from './backup/rappels';
+import { JOURS_AVANT_NOUVELLE_PROPOSITION_INSTALLATION, type FrequenceRappel } from './config/app-config';
 import { detecterPlateforme, estInstallee } from './platform/capabilities';
 import {
   ecouterInvitationInstallation,
@@ -9,7 +10,16 @@ import {
   type EvenementInstallation,
 } from './platform/pwa';
 import {
+  ecrireApplicationInstalleeVue,
+  ecrireDernierFichier,
   ecrireDerniereSauvegarde,
+  ecrireFrequenceRappel,
+  ecrireRappelReporteJusqua,
+  lireApplicationInstalleeVue,
+  lireDernierFichier,
+  lireFrequenceRappel,
+  lireRappelReporteJusqua,
+  type DernierFichier,
   ecrireEspaceActif,
   ecrireInstallationRefuseeLe,
   ecrireTailleTexte,
@@ -21,6 +31,7 @@ import {
   type TailleTexte,
   type Theme,
 } from './storage/preferences';
+import { noter } from './platform/depannage';
 import { purgerCopiesPerimees } from './storage/copies';
 import { ecrireNomAffiche, lireNomAffiche } from './storage/reglages-espace';
 import { ouvrirEspace, ouvrirMeta, type IdEspace } from './storage/spaces';
@@ -40,18 +51,35 @@ export interface EtatInitial {
   tailleTexte: TailleTexte;
   nomAffiche: string;
   derniereSauvegarde: string | null;
+  dernierFichier: DernierFichier | null;
+  frequenceRappel: FrequenceRappel;
+  rappelReporteJusqua: string | null;
   installationRefuseeLe: string | null;
 }
 
 export async function chargerEtatInitial(espace: IdEspace): Promise<EtatInitial> {
-  const [theme, tailleTexte, nomAffiche, derniereSauvegarde, installationRefuseeLe] = await Promise.all([
-    lireTheme(),
-    lireTailleTexte(),
-    lireNomAffiche(espace),
-    lireDerniereSauvegarde(espace),
-    lireInstallationRefuseeLe(),
-  ]);
-  return { espace, theme, tailleTexte, nomAffiche, derniereSauvegarde, installationRefuseeLe };
+  const [theme, tailleTexte, nomAffiche, derniereSauvegarde, dernierFichier, frequenceRappel, rappelReporteJusqua, installationRefuseeLe] =
+    await Promise.all([
+      lireTheme(),
+      lireTailleTexte(),
+      lireNomAffiche(espace),
+      lireDerniereSauvegarde(espace),
+      lireDernierFichier(espace),
+      lireFrequenceRappel(),
+      lireRappelReporteJusqua(espace),
+      lireInstallationRefuseeLe(),
+    ]);
+  return {
+    espace,
+    theme,
+    tailleTexte,
+    nomAffiche,
+    derniereSauvegarde,
+    dernierFichier,
+    frequenceRappel,
+    rappelReporteJusqua,
+    installationRefuseeLe,
+  };
 }
 
 export function App({ initial }: { initial: EtatInitial }) {
@@ -61,6 +89,11 @@ export function App({ initial }: { initial: EtatInitial }) {
   const [tailleTexte, setTailleTexte] = useState(initial.tailleTexte);
   const [nomAffiche, setNomAffiche] = useState(initial.nomAffiche);
   const [derniereSauvegarde, setDerniereSauvegarde] = useState(initial.derniereSauvegarde);
+  const [dernierFichier, setDernierFichier] = useState(initial.dernierFichier);
+  const [frequenceRappel, setFrequenceRappel] = useState(initial.frequenceRappel);
+  const [rappelReporteJusqua, setRappelReporteJusqua] = useState(initial.rappelReporteJusqua);
+  const [rappel, setRappel] = useState<EtatRappel>({ type: 'rien-a-sauvegarder', jours: null, prochainLe: null, du: false });
+  const [revisionDonnees, setRevisionDonnees] = useState(0);
   const [installationRefuseeLe, setInstallationRefuseeLe] = useState(initial.installationRefuseeLe);
   const [invitation, setInvitation] = useState<EvenementInstallation | null>(null);
   const [installee, setInstallee] = useState(() => estInstallee());
@@ -70,14 +103,57 @@ export function App({ initial }: { initial: EtatInitial }) {
   const plateforme = useMemo(() => detecterPlateforme(), []);
 
   useEffect(() => {
+    noter(`application démarrée (${estInstallee() ? 'installée' : 'dans le navigateur'})`);
+  }, []);
+
+  useEffect(() => {
     appliquerApparence(theme, tailleTexte);
   }, [theme, tailleTexte]);
+
+  // Détection de l'installation, du plus sûr au moins sûr :
+  //  - ouverte comme application : installée (et on s'en souvient, le stockage étant partagé avec l'onglet sur ordinateur et Android) ;
+  //  - le navigateur propose lui-même l'installation : elle n'est PAS faite (on oublie le souvenir éventuel) ;
+  //  - Chrome / Edge récents savent dire « installée » depuis un onglet (getInstalledRelatedApps).
+  // Si on ne sait pas, on ne dit rien : aucune invitation n'est affichée sans signe positif.
+  useEffect(() => {
+    let actif = true;
+    if (estInstallee()) {
+      void ecrireApplicationInstalleeVue(true).catch(() => undefined);
+    } else {
+      void lireApplicationInstalleeVue()
+        .then((vue) => {
+          if (actif && vue) {
+            setInstallee(true);
+          }
+        })
+        .catch(() => undefined);
+      const nav = navigator as Navigator & { getInstalledRelatedApps?: () => Promise<unknown[]> };
+      if (typeof nav.getInstalledRelatedApps === 'function') {
+        nav
+          .getInstalledRelatedApps()
+          .then((apps) => {
+            if (actif && apps.length > 0) {
+              setInstallee(true);
+              void ecrireApplicationInstalleeVue(true).catch(() => undefined);
+            }
+          })
+          .catch(() => undefined);
+      }
+    }
+    return () => {
+      actif = false;
+    };
+  }, []);
 
   useEffect(() => {
     const arreter = ecouterInvitationInstallation((evenement) => {
       setInvitation(evenement);
       if (evenement === null) {
         setInstallee(true);
+        void ecrireApplicationInstalleeVue(true).catch(() => undefined);
+      } else {
+        setInstallee(false);
+        void ecrireApplicationInstalleeVue(false).catch(() => undefined);
       }
     });
     if (import.meta.env.PROD) {
@@ -117,6 +193,40 @@ export function App({ initial }: { initial: EtatInitial }) {
   const base = ouvrirEspace(espace);
   const meta = ouvrirMeta();
 
+  // Rappel de sauvegarde : recalculé quand les données, les réglages ou la date changent, et à chaque retour dans l'application.
+  useEffect(() => {
+    let actif = true;
+    const recalculer = (): void => {
+      void espaceContientDonnees(ouvrirEspace(espace))
+        .then((contientDonnees) => {
+          if (actif) {
+            setRappel(
+              calculerRappel({
+                espace,
+                frequence: frequenceRappel,
+                derniereSauvegarde,
+                contientDonnees,
+                reporteJusqua: rappelReporteJusqua,
+                maintenant: new Date(),
+              }),
+            );
+          }
+        })
+        .catch(() => undefined);
+    };
+    recalculer();
+    const surRetour = (): void => {
+      if (document.visibilityState === 'visible') {
+        recalculer();
+      }
+    };
+    document.addEventListener('visibilitychange', surRetour);
+    return () => {
+      actif = false;
+      document.removeEventListener('visibilitychange', surRetour);
+    };
+  }, [espace, frequenceRappel, derniereSauvegarde, rappelReporteJusqua, revisionDonnees]);
+
   const contexte: ContexteApplication = {
     espace,
     base,
@@ -125,6 +235,9 @@ export function App({ initial }: { initial: EtatInitial }) {
     theme,
     tailleTexte,
     derniereSauvegarde,
+    dernierFichier,
+    frequenceRappel,
+    rappel,
     plateforme,
     installee,
     invitationInstallation: invitation,
@@ -132,9 +245,16 @@ export function App({ initial }: { initial: EtatInitial }) {
     revisionCopies,
     async changerEspace(nouvelEspace) {
       await ecrireEspaceActif(nouvelEspace);
-      const [nom, derniere] = await Promise.all([lireNomAffiche(nouvelEspace), lireDerniereSauvegarde(nouvelEspace)]);
+      const [nom, derniere, fichier, report] = await Promise.all([
+        lireNomAffiche(nouvelEspace),
+        lireDerniereSauvegarde(nouvelEspace),
+        lireDernierFichier(nouvelEspace),
+        lireRappelReporteJusqua(nouvelEspace),
+      ]);
       setNomAffiche(nom);
       setDerniereSauvegarde(derniere);
+      setDernierFichier(fichier);
+      setRappelReporteJusqua(report);
       setEspace(nouvelEspace);
     },
     async changerTheme(nouveau) {
@@ -148,16 +268,37 @@ export function App({ initial }: { initial: EtatInitial }) {
     },
     async changerNomAffiche(nom) {
       setNomAffiche(await ecrireNomAffiche(espace, nom));
+      // Les données ont changé : le rappel de sauvegarde se recalcule (il y a maintenant quelque chose à protéger).
+      setRevisionDonnees((n) => n + 1);
     },
-    async noterSauvegardeFaite() {
+    async noterSauvegardeFaite(fichier) {
       const maintenant = new Date().toISOString();
       await ecrireDerniereSauvegarde(espace, maintenant);
+      await ecrireDernierFichier(espace, fichier);
+      await ecrireRappelReporteJusqua(espace, null);
       setDerniereSauvegarde(maintenant);
+      setDernierFichier(fichier);
+      setRappelReporteJusqua(null);
+    },
+    async changerFrequenceRappel(frequence) {
+      setFrequenceRappel(frequence);
+      await ecrireFrequenceRappel(frequence);
+    },
+    async reporterRappel() {
+      const demain = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      setRappelReporteJusqua(demain);
+      await ecrireRappelReporteJusqua(espace, demain);
     },
     async rafraichirDonnees() {
-      const [nom, derniere] = await Promise.all([lireNomAffiche(espace), lireDerniereSauvegarde(espace)]);
+      const [nom, derniere, fichier] = await Promise.all([
+        lireNomAffiche(espace),
+        lireDerniereSauvegarde(espace),
+        lireDernierFichier(espace),
+      ]);
       setNomAffiche(nom);
       setDerniereSauvegarde(derniere);
+      setDernierFichier(fichier);
+      setRevisionDonnees((n) => n + 1);
     },
     copiesChangees() {
       setRevisionCopies((n) => n + 1);

@@ -27,7 +27,7 @@ describe('sauvegarde puis restauration (de bout en bout)', () => {
     await remplirReel();
     const avant = await toutLire('reel');
     const sauvegarde = await creerSauvegarde(ouvrirEspace('reel'), 'reel', MDP, { iterations: ITER });
-    expect(sauvegarde.nomFichier).toMatch(/^budget-reel-\d{4}-\d{2}-\d{2}\.kombien$/);
+    expect(sauvegarde.nomFichier).toMatch(/^KOMBIEN-\d{2}-\d{2}-\d{2}-\d{2}h\d{2}\.kombien$/);
     expect(sauvegarde.resume).toEqual({ parametres: 4 });
 
     // On abîme les données, puis on restaure.

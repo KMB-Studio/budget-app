@@ -20,7 +20,8 @@ test.describe('invitation à installer l\'application', () => {
       await expect(page.getByRole('heading', { name: 'Accueil', level: 1 })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Pour installer KOMBIEN sur iPhone ou iPad' })).toHaveCount(0);
 
-      // La carte « Installation » permet de revoir les instructions à tout moment.
+      // Réglages > À propos permet de revoir les instructions à tout moment (plus de carte sur l'accueil).
+      await page.getByRole('navigation', { name: 'Navigation principale' }).getByRole('link', { name: 'Réglages' }).click();
       await page.getByRole('button', { name: 'Voir comment installer' }).click();
       await expect(page.getByRole('heading', { name: 'Pour installer KOMBIEN sur iPhone ou iPad' })).toBeVisible();
     });

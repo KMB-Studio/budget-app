@@ -5,12 +5,14 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import {
   allerA,
+  ouvrirAction,
   choisirEspace,
   creerEtTelechargerSauvegarde,
   MOT_DE_PASSE,
   nommerEspace,
   ouvrirAccueil,
   restaurerDepuisFichier,
+  sansFenetreEnregistrerSous,
 } from './utilitaires';
 
 // Étape 1.1 : corrections issues du bilan de l'étape 1 (identité, copies temporaires, suppression volontaire,
@@ -62,12 +64,12 @@ test.describe('réinitialisation du mode Test', () => {
     await expect(page.getByRole('region', { name: 'Sauvegarde' })).toContainText('Dernière sauvegarde');
 
     await allerA(page, 'Réglages');
-    await page.getByRole('button', { name: 'Effacer les données de cet espace' }).click();
+    await page.getByRole('button', { name: 'Effacer les données de « Test »' }).click();
     await page.getByRole('button', { name: 'Oui, tout effacer' }).click();
     await expect(page.getByText('Les données de cet espace sont effacées.')).toBeVisible();
     await expect(page.getByTestId('nom-espace')).toHaveText('Test');
     await allerA(page, 'Accueil');
-    await expect(page.getByRole('region', { name: 'Sauvegarde' })).toContainText('Aucune sauvegarde pour l\'instant.');
+    await expect(page.getByRole('region', { name: 'Sauvegarde' })).not.toContainText('Dernière sauvegarde');
 
     // Le budget réel n'a rien perdu, ni son nom ni sa date de dernière sauvegarde.
     await page.getByRole('button', { name: 'Revenir à mon budget' }).click();
@@ -88,7 +90,7 @@ test.describe('suppression volontaire de « Mon budget »', () => {
     const contenuFichier = readFileSync(fichier, 'utf-8');
 
     await allerA(page, 'Réglages');
-    await page.getByRole('button', { name: 'Supprimer toutes mes données…' }).click();
+    await page.getByRole('button', { name: 'Effacer les données de « Mon budget »…' }).click();
     await expect(page.getByText('Cette action est définitive.')).toBeVisible();
     await expect(page.getByText(/Dernière sauvegarde :/)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Créer une sauvegarde d\'abord' })).toBeVisible();
@@ -102,17 +104,17 @@ test.describe('suppression volontaire de « Mon budget »', () => {
     // Garde-fou 2 : on peut renoncer, rien n'a changé.
     await page.getByRole('button', { name: 'Ne rien supprimer' }).click();
     await expect(page.getByTestId('nom-espace')).toHaveText('Budget à supprimer');
-    await expect(page.getByRole('button', { name: 'Supprimer toutes mes données…' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Effacer les données de « Mon budget »…' })).toBeVisible();
 
     // Suppression confirmée.
-    await page.getByRole('button', { name: 'Supprimer toutes mes données…' }).click();
+    await page.getByRole('button', { name: 'Effacer les données de « Mon budget »…' }).click();
     await page.getByLabel('Pour confirmer, écrivez le mot SUPPRIMER').fill('supprimer');
     await expect(confirmer).toBeEnabled();
     await confirmer.click();
     await expect(page.getByText(/Toutes vos données ont été supprimées de cet appareil/)).toBeVisible();
     await expect(page.getByTestId('nom-espace')).toHaveText('Mon budget');
     await allerA(page, 'Accueil');
-    await expect(page.getByRole('region', { name: 'Sauvegarde' })).toContainText('Aucune sauvegarde pour l\'instant.');
+    await expect(page.getByRole('region', { name: 'Sauvegarde' })).toContainText('Il n\'y a rien à sauvegarder pour l\'instant.');
 
     // La démonstration est intacte ; le fichier enregistré aussi, et il permet de tout retrouver.
     await choisirEspace(page, 'Démonstration');
@@ -132,13 +134,13 @@ test.describe('suppression volontaire de « Mon budget »', () => {
     await expect(page.getByRole('region', { name: 'Copie de sécurité temporaire' })).toContainText('faite avant une restauration');
 
     await allerA(page, 'Réglages');
-    await page.getByRole('button', { name: 'Supprimer toutes mes données…' }).click();
+    await page.getByRole('button', { name: 'Effacer les données de « Mon budget »…' }).click();
     await page.getByLabel('Pour confirmer, écrivez le mot SUPPRIMER').fill('SUPPRIMER');
     await page.getByRole('button', { name: 'Supprimer définitivement mes données' }).click();
     await expect(page.getByText(/Toutes vos données ont été supprimées/)).toBeVisible();
 
     await allerA(page, 'Sauvegarde');
-    await expect(page.getByRole('region', { name: 'Copie de sécurité temporaire' })).toContainText('Aucune copie de sécurité temporaire pour cet espace.');
+    await expect(page.getByRole('region', { name: 'Copie de sécurité temporaire' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Annuler la restauration' })).toHaveCount(0);
   });
 });
@@ -147,8 +149,8 @@ test.describe('copies de sécurité temporaires', () => {
   test('sont visibles avec leur date de suppression, et distinctes de « Mes sauvegardes »', async ({ page }) => {
     await ouvrirAccueil(page);
     await allerA(page, 'Sauvegarde');
-    await expect(page.getByRole('region', { name: 'Deux choses différentes sur cette page' })).toContainText('ne les supprime, ne les modifie et ne les déplace jamais');
-    await expect(page.getByRole('region', { name: 'Copie de sécurité temporaire' })).toContainText('Aucune copie de sécurité temporaire pour cet espace.');
+    await expect(page.getByRole('region', { name: 'Mes copies et ce que KOMBIEN peut supprimer' })).toContainText('ne le supprime, ne le modifie et ne le déplace jamais');
+    await expect(page.getByRole('region', { name: 'Copie de sécurité temporaire' })).toHaveCount(0);
 
     await nommerEspace(page, 'Avant');
     const fichier = await creerEtTelechargerSauvegarde(page, join(dossierTemporaire(), 's.kombien'));
@@ -166,13 +168,13 @@ test.describe('copies de sécurité temporaires', () => {
     const fichier = await creerEtTelechargerSauvegarde(page, join(dossierTemporaire(), 's.kombien'));
     await restaurerDepuisFichier(page, fichier);
     const carte = page.getByRole('region', { name: 'Copie de sécurité temporaire' });
-    await carte.getByRole('button', { name: 'Supprimer cette copie' }).click();
+    await carte.getByRole('button', { name: 'Supprimer la copie temporaire' }).click();
     await carte.getByRole('button', { name: 'Non, la garder' }).click();
-    await expect(carte.getByRole('button', { name: 'Supprimer cette copie' })).toBeVisible();
-    await carte.getByRole('button', { name: 'Supprimer cette copie' }).click();
+    await expect(carte.getByRole('button', { name: 'Supprimer la copie temporaire' })).toBeVisible();
+    await carte.getByRole('button', { name: 'Supprimer la copie temporaire' }).click();
     await carte.getByRole('button', { name: 'Oui, supprimer la copie' }).click();
     await expect(carte).toContainText('La copie de sécurité temporaire est supprimée.');
-    await expect(carte).toContainText('Aucune copie de sécurité temporaire pour cet espace.');
+    await expect(carte.getByRole('button', { name: 'Annuler la restauration' })).toHaveCount(0);
     // Les données, elles, n'ont pas bougé.
     await expect(page.getByTestId('nom-espace')).toHaveText('Avant');
   });
@@ -194,7 +196,7 @@ test.describe('copies de sécurité temporaires', () => {
     // 31 jours plus tard (application fermée entre-temps) : elle a disparu dès le retour.
     await revenirDansLongtemps(page, 31);
     await allerA(page, 'Sauvegarde');
-    await expect(page.getByRole('region', { name: 'Copie de sécurité temporaire' })).toContainText('Aucune copie de sécurité temporaire pour cet espace.');
+    await expect(page.getByRole('region', { name: 'Copie de sécurité temporaire' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Annuler la restauration' })).toHaveCount(0);
 
     // Le fichier que l'utilisateur a enregistré n'a pas bougé et reste restaurable, des mois plus tard.
@@ -219,7 +221,7 @@ test.describe('copies de sécurité temporaires', () => {
     // L'application reste ouverte en arrière-plan 31 jours, puis revient au premier plan.
     await page.clock.setFixedTime(new Date(Date.now() + 31 * JOUR));
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await expect(page.getByRole('region', { name: 'Copie de sécurité temporaire' })).toContainText('Aucune copie de sécurité temporaire pour cet espace.');
+    await expect(page.getByRole('region', { name: 'Copie de sécurité temporaire' })).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __sansRechargement?: boolean }).__sansRechargement)).toBe(true);
   });
 });
@@ -227,7 +229,8 @@ test.describe('copies de sécurité temporaires', () => {
 test.describe('mots de passe de sauvegarde', () => {
   test('indiquent la robustesse en toutes lettres, rappellent de ne pas envoyer le mot de passe, sans bloquer au-delà de 8 caractères', async ({ page }) => {
     await ouvrirAccueil(page);
-    await allerA(page, 'Sauvegarde');
+    await sansFenetreEnregistrerSous(page);
+    await ouvrirAction(page, 'Sauvegarder mes données');
     const champ = page.getByLabel('Mot de passe (8 caractères au minimum)');
     const indicateur = page.getByTestId('robustesse');
     await expect(indicateur).toHaveCount(0);
@@ -243,12 +246,12 @@ test.describe('mots de passe de sauvegarde', () => {
     // Un mot de passe « faible » mais de 8 caractères ou plus reste accepté.
     await champ.fill('chocolat');
     await page.getByLabel('Confirmez le mot de passe').fill('chocolat');
-    await page.getByRole('button', { name: 'Créer la sauvegarde' }).click();
-    await expect(page.getByText(/^Sauvegarde prête : budget-/)).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Créer le fichier' }).click();
+    await expect(page.getByText(/^Votre fichier est prêt : KOMBIEN-/)).toBeVisible({ timeout: 30_000 });
     const attente = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Enregistrer le fichier' }).click();
+    await page.getByRole('button', { name: 'Télécharger le fichier' }).click();
     await attente;
-    await expect(page.getByText('Rappel : ne joignez pas le mot de passe à ce fichier si vous le partagez.')).toBeVisible();
+    await expect(page.getByText('Gardez bien votre mot de passe : sans lui, personne ne pourra rouvrir ce fichier.')).toBeVisible();
   });
 });
 
@@ -359,11 +362,15 @@ test.describe('accessibilité automatique (axe-core)', () => {
     await nommerEspace(page, 'Budget exemple');
     const fichier = await creerEtTelechargerSauvegarde(page, join(dossierTemporaire(), 'a11y.kombien'));
     await restaurerDepuisFichier(page, fichier);
+    await controler(page); // fin de la récupération, avec la copie temporaire
+    await ouvrirAction(page, 'Sauvegarder mes données');
     await page.getByLabel('Mot de passe (8 caractères au minimum)').fill('chocolat');
-    await controler(page); // page Sauvegarde avec indicateur et copie temporaire
+    await controler(page); // création du fichier avec l'indicateur de robustesse
+    await allerA(page, 'Sauvegarde');
+    await controler(page); // les trois actions, la copie temporaire et les familles de copies
 
     await allerA(page, 'Réglages');
-    await page.getByRole('button', { name: 'Supprimer toutes mes données…' }).click();
+    await page.getByRole('button', { name: 'Effacer les données de « Mon budget »…' }).click();
     await controler(page);
 
     await choisirEspace(page, 'Test');

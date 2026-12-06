@@ -70,3 +70,13 @@ export function ChampMotDePasse({
     <input id={id} type="password" autocomplete={autocomplete} value={valeur} onInput={surSaisie} minLength={minLength} required />
   );
 }
+
+/** Titre d'une étape d'un parcours guidé : « Étape 2 sur 3 » puis le titre. */
+export function EtapeTitre({ numero, total, titre }: { numero: number; total: number; titre: string }) {
+  return (
+    <div class="etape">
+      <p class="etape-numero">{fr.sauvegarde.etape(numero, total)}</p>
+      <h2>{titre}</h2>
+    </div>
+  );
+}

@@ -1,0 +1,26 @@
+{
+  "synthetique": true,
+  "description": "Sauvegarde chiffrée au format de la version 0.1.1 (étape 1.1), données INVENTÉES. Le format est identique à celui de la 0.1.0 ; seul le nom du fichier a changé depuis. Elle doit rester restaurable après chaque évolution. Ne jamais la régénérer avec une version plus récente.",
+  "creeAvecVersion": "0.1.1",
+  "espace": "reel",
+  "motDePasseDeTest": "mot-de-passe-etape-un-un",
+  "contenuAttendu": {
+    "parametres": [
+      {
+        "cle": "nomAffiche",
+        "valeur": "Budget de test Exemple"
+      },
+      {
+        "cle": "liste",
+        "valeur": [
+          1,
+          2,
+          {
+            "x": "é"
+          }
+        ]
+      }
+    ]
+  },
+  "fichier": "{\n \"format\": \"kombien-sauvegarde\",\n \"versionFormat\": 1,\n \"algorithme\": \"AES-256-GCM\",\n \"derivation\": {\n  \"nom\": \"PBKDF2-HMAC-SHA256\",\n  \"iterations\": 600000,\n  \"sel\": \"+nfMG5eTKPCRS0ZvvE+UiQ==\"\n },\n \"iv\": \"oksmJi40MDIBJ2wk\",\n \"compression\": \"aucune\",\n \"espace\": \"reel\",\n \"versionSchema\": 1,\n \"versionApplication\": \"0.1.1\",\n \"creeLe\": \"2026-12-05T10:30:00.000Z\",\n \"contenu\": \"1oxDXvHjTsVgjA9wCfbVi2kGZ60cZDaMl8yEVFiap0vpqRBR8kG9+kRfrTTXq/3xubkhSU14R1p7UVIfdEQsDGJGxDkRvRiLudT3MFeapjSoFZKp6AhnKIm61GwFa/VrTKcbyVqCyVMDjK1Qix0UKx9g/DnN1aS8jFP8Mnx/vSTyin4su4wC4uEKG4BHOM3GcvOxANel8K/5D0oyW84=\"\n}"
+}

@@ -4,6 +4,7 @@
 // le déchiffrement échoue. Description complète : docs/format-sauvegarde.md
 
 import { base64VersOctets } from './base64';
+import { NOM_APPLICATION } from '../config/identite';
 import { ErreurSauvegarde } from './errors';
 import { estIdEspace, type IdEspace } from '../storage/spaces';
 import { VERSION_SCHEMA_ACTUELLE } from '../storage/migrations';
@@ -201,7 +202,27 @@ export function dateLocaleIso(date: Date): string {
   return `${date.getFullYear()}-${deuxChiffres(date.getMonth() + 1)}-${deuxChiffres(date.getDate())}`;
 }
 
-/** Nom du fichier proposé à l'enregistrement, par exemple « budget-reel-2026-12-04.kombien ». */
+/** Début du nom de fichier selon l'espace : « KOMBIEN » (Mon budget), « DEMO » ou « TEST ». Jamais le nom personnalisé de l'espace. */
+export function prefixeFichier(espace: IdEspace): string {
+  if (espace === 'demo') {
+    return 'DEMO';
+  }
+  if (espace === 'test') {
+    return 'TEST';
+  }
+  return NOM_APPLICATION.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+/**
+ * Nom du fichier proposé à l'enregistrement, avec la date française (JJ-MM-AA) et l'heure LOCALES,
+ * par exemple « KOMBIEN-06-12-26-14h30.kombien », « TEST-06-12-26-14h30.kombien » ou « DEMO-06-12-26-14h30.kombien ».
+ * Aucune information personnelle : ni nom d'espace choisi par l'utilisateur, ni montant, ni nom d'appareil.
+ */
 export function nomFichierSauvegarde(espace: IdEspace, date: Date): string {
-  return `budget-${espace}-${dateLocaleIso(date)}${EXTENSION_FICHIER}`;
+  const jour = deuxChiffres(date.getDate());
+  const mois = deuxChiffres(date.getMonth() + 1);
+  const annee = deuxChiffres(date.getFullYear() % 100);
+  const heure = deuxChiffres(date.getHours());
+  const minute = deuxChiffres(date.getMinutes());
+  return `${prefixeFichier(espace)}-${jour}-${mois}-${annee}-${heure}h${minute}${EXTENSION_FICHIER}`;
 }

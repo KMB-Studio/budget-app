@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useContext } from 'preact/hooks';
+import { useContext, useEffect, useState } from 'preact/hooks';
 import { fr } from '../i18n/fr';
 import { ESPACES } from '../storage/spaces';
 import { Alerte } from './composants';
@@ -12,6 +12,22 @@ const ONGLETS: Array<{ route: Route; libelle: string }> = [
   { route: 'sauvegarde', libelle: fr.nav.sauvegarde },
   { route: 'reglages', libelle: fr.nav.reglages },
 ];
+
+/** Vrai tant que le navigateur annonce qu'il y a un réseau. « Faux » est fiable ; « vrai » ne garantit pas qu'internet fonctionne. */
+function useReseau(): boolean {
+  const [reseau, setReseau] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  useEffect(() => {
+    const enligne = (): void => setReseau(true);
+    const horsligne = (): void => setReseau(false);
+    window.addEventListener('online', enligne);
+    window.addEventListener('offline', horsligne);
+    return () => {
+      window.removeEventListener('online', enligne);
+      window.removeEventListener('offline', horsligne);
+    };
+  }, []);
+  return reseau;
+}
 
 export function Layout({
   route,
@@ -26,6 +42,7 @@ export function Layout({
   if (!ctx) {
     return null;
   }
+  const reseau = useReseau();
   const info = ESPACES[ctx.espace];
   const ongletActif: Route = route === 'licences' ? 'reglages' : route;
 
@@ -54,6 +71,16 @@ export function Layout({
         </span>
       </header>
 
+      {/* Repère discret, uniquement sans réseau : un symbole ET des mots, annoncé aux lecteurs d'écran. */}
+      <div class="reseau" role="status" data-testid="repere-hors-connexion">
+        {reseau ? null : (
+          <span class="repere-hors-connexion">
+            <span aria-hidden="true">⚠ </span>
+            {ctx.etatPwa.pretHorsConnexion ? fr.horsConnexion.repereRassurant : fr.horsConnexion.repere}
+          </span>
+        )}
+      </div>
+
       {!info.estReel ? (
         <div class="bandeau-espace" role="status" data-testid="bandeau-espace">
           <span>{ctx.espace === 'demo' ? fr.espace.bandeauDemo : fr.espace.bandeauTest}</span>
@@ -79,6 +106,7 @@ export function Layout({
             aria-current={ongletActif === onglet.route ? 'page' : undefined}
           >
             {onglet.libelle}
+            {onglet.route === 'sauvegarde' && ctx.rappel.du ? <span class="repere-afaire"> · à faire</span> : null}
           </a>
         ))}
       </nav>

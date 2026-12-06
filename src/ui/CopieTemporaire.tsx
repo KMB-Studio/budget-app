@@ -59,6 +59,11 @@ export function CopieTemporaire() {
     }
   };
 
+  // Rien à montrer tant qu'il n'y a ni copie ni message : l'annulation n'est proposée que lorsqu'elle est possible.
+  if (!copie && !message && !erreur) {
+    return null;
+  }
+
   return (
     <section class="carte copie-temporaire" aria-label={t.titre}>
       <h2>{t.titre}</h2>
@@ -81,6 +86,7 @@ export function CopieTemporaire() {
             <strong>{t.description(formaterDateHeure(copie.creeLe), t.motifs[copie.motif])}</strong>
           </p>
           <p>{t.suppressionPrevue(formaterDateHeure(copie.supprimeLe))}</p>
+          {copie.motif === 'restauration' ? <p>{t.annulationJusqua(formaterDateHeure(copie.supprimeLe))}</p> : null}
 
           {demande === 'revenir' ? (
             <div>
@@ -127,9 +133,7 @@ export function CopieTemporaire() {
             </div>
           )}
         </div>
-      ) : (
-        <p>{t.aucune}</p>
-      )}
+      ) : null}
     </section>
   );
 }

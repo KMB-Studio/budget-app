@@ -58,3 +58,30 @@ describe('compatibilité avec les anciennes sauvegardes', () => {
     expect(() => examinerFichier(fixture.fichier, 'demo')).toThrow(ErreurSauvegarde);
   });
 });
+
+// Une sauvegarde de la version 0.1.1, créée avant la simplification des sauvegardes (étape 1.2A) : ni le nouveau nom de fichier,
+// ni le nouveau parcours ne changent le format. Le nom du fichier n'est jamais lu à la restauration.
+interface Fixture011 {
+  creeAvecVersion: string;
+  motDePasseDeTest: string;
+  fichier: string;
+  contenuAttendu: { parametres: Array<{ cle: string; valeur: unknown }> };
+}
+
+const fixture011 = JSON.parse(
+  readFileSync(new URL('../fixtures/sauvegarde-etape-1-1.json', import.meta.url), 'utf-8'),
+) as Fixture011;
+
+describe('compatibilité avec les sauvegardes de la version 0.1.1', () => {
+  it('se restaure exactement, quel que soit le nom sous lequel le fichier a été rangé ou renommé', async () => {
+    const fichier = examinerFichier(fixture011.fichier, 'reel');
+    expect(fichier.entete.versionApplication).toBe('0.1.1');
+    expect(fichier.entete.versionFormat).toBe(1);
+    const ouverte = await ouvrirSauvegarde(fichier, fixture011.motDePasseDeTest, ouvrirEspace('reel'));
+    await restaurer(ouvrirEspace('reel'), ouvrirMeta(), 'reel', ouverte);
+    const lignes = await ouvrirEspace('reel').parametres.orderBy('cle').toArray();
+    expect(lignes.map((l) => l.cle)).toEqual(['liste', 'nomAffiche']);
+    expect(lignes.find((l) => l.cle === 'nomAffiche')?.valeur).toBe('Budget de test Exemple');
+    expect(lignes.find((l) => l.cle === 'liste')?.valeur).toEqual([1, 2, { x: 'é' }]);
+  });
+});
