@@ -3,7 +3,7 @@ import { App, chargerEtatInitial } from './app';
 import { ErreurSauvegarde, messagePourUtilisateur } from './backup/errors';
 import { fr } from './i18n/fr';
 import { purgerCopiesPerimees } from './storage/copies';
-import { installerReceptionFichiers } from './platform/fichier-recu';
+import { installerReceptionFichiers, installerReceptionPartage } from './platform/fichier-recu';
 import { diagnostiquerEspaces, migrerEspace } from './storage/migration-donnees';
 import { lireEspaceActif } from './storage/preferences';
 import { ouvrirMeta, type IdEspace } from './storage/spaces';
@@ -79,4 +79,5 @@ async function lancer(): Promise<void> {
 
 // La réception d'un fichier ouvert par le système (double-clic) est branchée avant tout affichage : rien n'est perdu.
 installerReceptionFichiers();
+void installerReceptionPartage();
 void demarrer();

@@ -73,6 +73,13 @@ Le manifeste déclare `file_handlers` (`.kombien`). Quand le système ouvre l'ap
 le garde **en mémoire seulement** (jamais stocké, jamais envoyé) et ouvre la page « Récupérer mes données » (`#/sauvegarde/recuperer`). La page le prend une fois et lance **le même parcours** qu'un fichier choisi à la main :
 aucune restauration sans mot de passe, vérification et confirmation. Le nom du fichier n'est jamais lu pour décider quoi que ce soit. Fonction ordinateur seulement ; hors ordinateur, rien ne change.
 
+### Réception par « Partager » sur Android (étape 1.2B, lot B2, expérimental)
+
+Le manifeste déclare `share_target` (POST multipart vers `partage-recu`). GitHub Pages ne sait pas traiter un POST : le **service worker** (`src/sw.ts`) l'intercepte, garde le premier fichier dans le cache temporaire `kombien-partage-recu`
+(constantes dans `src/platform/partage-constantes.ts`) et redirige vers `?partage=1#/sauvegarde/recuperer`. Au démarrage, `installerReceptionPartage()` (`src/platform/fichier-recu.ts`) lit le fichier, **vide le cache**, retire le paramètre
+et dépose le fichier pour « Récupérer mes données » (même parcours qu'un fichier choisi : jamais de restauration automatique). Sans paramètre `?partage=`, tout fichier resté dans le cache est supprimé. Les lancements du double-clic séparés de moins de 3 s
+sont regroupés (premier fichier gardé, avertissement) : Windows lance l'application une fois par fichier.
+
 ### Faire évoluer la structure (étapes suivantes)
 
 1. `src/storage/db.ts` : ajouter une entrée à `VERSIONS_STRUCTURE` (`version`, `stores`, `upgrade`).
