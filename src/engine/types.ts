@@ -56,6 +56,11 @@ export interface RegleRecurrente {
   personne?: string;
   /** Affichée à titre informatif, jamais comptée dans les totaux (aide au logement versée au propriétaire, D6). */
   informative?: boolean;
+  /**
+   * Catégorie de la charge (« énergie », « assurance »…), facultative. Temps 2B-1 : sert seulement à reconnaître une dépense saisie à
+   * la main qui ressemble à cette charge (K14). Une règle sans catégorie ne déclenche jamais K14 : le moteur ne devine pas la catégorie.
+   */
+  categorie?: string | null;
   /** Aucune échéance avant cette date. */
   debut?: DateCivile | null;
   /** Dernière échéance (crédit qui se termine) : aucune échéance après cette date. */
@@ -269,6 +274,7 @@ export interface Anomalie {
     | 'statut-sans-echeance'
     | 'versement-a-rapprocher'
     | 'saisie-a-rapprocher'
+    | 'depense-a-rapprocher'
     | 'echeance-hors-periodes';
   message: string;
   versementId?: string;
@@ -289,7 +295,7 @@ export interface ZeroConnu {
   motif: 'mois-non-concerne';
 }
 
-export type CodeIncoherence = 'K1' | 'K4' | 'K10' | 'K12' | 'K13';
+export type CodeIncoherence = 'K1' | 'K2' | 'K4' | 'K8' | 'K10' | 'K12' | 'K13' | 'K14' | 'K16';
 
 /**
  * Une incohérence trouvée à CHAQUE calcul (R19.8). Une période qui en porte une est « à vérifier » : le moteur ne donne
@@ -301,7 +307,12 @@ export type CodeIncoherence = 'K1' | 'K4' | 'K10' | 'K12' | 'K13';
  *    qu'une échéance de la même règle reste à payer, même éloignée (risque de double comptage après un changement de date) ;
  *  - K13 *(demandée le 8 décembre 2026)* : un versement sans échéance ou une rentrée occasionnelle (prime, 13ᵉ mois…) saisis
  *    à la main alors qu'une échéance attendue de même nature, de date et de montant voisins reste libre (risque de double
- *    comptage). L'utilisateur lève le doute en rattachant ou en confirmant que la saisie est distincte.
+ *    comptage). L'utilisateur lève le doute en rattachant ou en confirmant que la saisie est distincte ;
+ *  - K2 *(temps 2B-1)* : les parts d'une dépense ventilée ne font pas son total déclaré ;
+ *  - K8 *(temps 2B-1)* : un même ticket est rattaché à plusieurs dépenses ;
+ *  - K14 *(temps 2B-1, R5.9)* : une dépense (ou une part de dépense) saisie à la main, d'une catégorie de charge, ressemble à une
+ *    échéance de cette charge restée libre : le même argent risque d'être compté deux fois (comme K13, côté dépenses) ;
+ *  - K16 *(temps 2B-1, R4.12)* : une catégorie est rattachée à deux budgets à la même date ; le moteur ne choisit jamais.
  */
 export interface Incoherence {
   code: CodeIncoherence;
@@ -352,6 +363,19 @@ export interface Rapprochement {
   suggestion: string | null;
 }
 
+/**
+ * Temps 2B-1 (K14) : une dépense, ou UNE PART d'une dépense ventilée, saisie à la main, qui ressemble à une échéance attendue encore
+ * libre de la même catégorie. Même principe que `Rapprochement` (le moteur propose, ne rattache jamais seul), côté dépenses.
+ */
+export interface RapprochementDepense {
+  /** Référence de la part de dépense (identifiant de la dépense si elle n'a qu'une part, sinon « dépense#numéro »). */
+  reference: string;
+  /** Du plus proche au plus éloigné ; `eloigne` : à plus de 45 jours (jusqu'à 366), proposé mais jamais suggéré. */
+  candidats: CandidatRapprochement[];
+  /** Seulement s'il n'y a AUCUNE hésitation (une seule règle, 15 jours et 5 % au plus). Sinon `null`. */
+  suggestion: string | null;
+}
+
 export interface BilanPeriode {
   periode: Periode;
   lignes: Ligne[];
@@ -361,8 +385,13 @@ export interface BilanPeriode {
   charges: Centimes;
   /** S : épargne prévue. */
   epargnePrevue: Centimes;
-  /** B : budgets réservés (donnés par l'appelant jusqu'au temps 2B). */
+  /** B : budgets réservés (donnés par l'appelant, ou somme des dotations de la période au temps 2B-1). */
   budgetsReserves: Centimes;
+  /**
+   * Temps 2B-1 seulement (absent au temps 2A) : ce que le reste libre paie en plus des dotations : dépenses hors budget et
+   * dépassements de budget (R4.4, R4.5). Le reste libre est alors R − C − S − B − cette somme.
+   */
+  depensesSurResteLibre?: Centimes;
   /**
    * Reste libre « propre » de la période (sans report) : R − C − S − B.
    * `null` = CALCUL PARTIEL : un montant est inconnu, aucun montant unique n'est justifié au temps 2A.
@@ -393,7 +422,10 @@ export interface BilanPeriode {
   zerosConnus: ZeroConnu[];
   echeancesParRegle: { regleId: string; libelle: string; nombre: number }[];
   avertissements: Avertissement[];
-  /** Équation de conservation du temps 2A : revenus = charges + épargne + budgets + reste libre. */
+  /**
+   * Équation de conservation du temps 2A : revenus = charges + épargne + budgets + reste libre (+ les dépenses que le reste libre paie,
+   * au temps 2B-1). L'équation complète du temps 2B (avec les cumulés et les restants des budgets) est dans le résultat des budgets.
+   */
   equation: { gauche: Centimes; droite: Centimes; juste: boolean } | null;
 }
 

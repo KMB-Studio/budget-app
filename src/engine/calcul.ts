@@ -49,6 +49,7 @@ import type {
   OptionsCalcul,
   Periode,
   Rapprochement,
+  RapprochementDepense,
   RegleRecurrente,
   RentreeOccasionnelle,
   ResultatMoteur,
@@ -679,10 +680,59 @@ function prolongerParPrevisions(
 }
 
 /**
+ * Une dépense (ou une part de dépense) saisie à la main, avec la catégorie d'une charge : elle peut ressembler à une échéance
+ * attendue de cette charge (K14, R5.9). `date` est la date à laquelle le moteur la COMPTE.
+ */
+export interface SaisieDepense {
+  reference: string;
+  libelle: string;
+  date: DateCivile;
+  montant: Centimes;
+  categorie: string;
+  /**
+   * La dépense est datée avant la première période et l'utilisateur a choisi de la compter DANS la première période : pour la
+   * comparer aux échéances, le moteur la place alors au début de cette période (sa vraie date n'est jamais modifiée ailleurs).
+   */
+  dansLaPremierePeriode?: boolean;
+}
+
+/** Ce que le moteur donne à une extension (temps 2B) une fois les périodes et les rapprochements connus. */
+export interface ContexteExtension {
+  /** Les périodes affichées, dans l'ordre. */
+  periodes: readonly Periode[];
+  /** Toutes les périodes connues, y compris celles qui servent seulement à placer (au-delà du dernier jour demandé). */
+  periodesConnues: readonly Periode[];
+  /** Les incohérences de chaque période (même ordre que `periodes`) : une extension peut en ajouter (K2, K8, K16). */
+  incoherencesParPeriode: Incoherence[][];
+  anomalies: Anomalie[];
+  /** Les dépenses proposées au rapprochement (K14), du plus proche au plus éloigné pour chacune. */
+  rapprochementsDepenses: readonly RapprochementDepense[];
+}
+
+/**
+ * Point d'extension du temps 2B : les budgets et les dépenses s'ajoutent au calcul des périodes SANS dupliquer son code (mêmes
+ * échéances, mêmes périodes, mêmes seuils de rapprochement). Le calcul du temps 2A n'en a pas besoin : sans extension, rien ne change.
+ */
+export interface ExtensionCalcul {
+  /** Dépenses à comparer aux échéances libres des charges (K14). */
+  saisiesDepenses?: readonly SaisieDepense[];
+  /**
+   * Appelée une fois les périodes et les rapprochements trouvés, avant les bilans. Rend, pour chaque période affichée, ce que le
+   * reste libre paie en plus des dotations (dépenses hors budget et dépassements).
+   */
+  controler(contexte: ContexteExtension): { surResteLibre: readonly Centimes[] };
+}
+
+/**
  * Calcule les périodes et leurs bilans (temps 2A). Fonction PURE : mêmes faits et mêmes options, même résultat,
  * quel que soit l'ordre des faits ; aucun effet de bord ; aucune horloge (la date du jour est un paramètre).
  */
 export function calculerBilans(faits: FaitsMoteur, options: OptionsCalcul): ResultatMoteur {
+  return calculerBilansAvecExtension(faits, options, undefined);
+}
+
+/** Le calcul des périodes avec, au temps 2B, une extension pour les budgets et les dépenses (`budgets.ts`). */
+export function calculerBilansAvecExtension(faits: FaitsMoteur, options: OptionsCalcul, extension: ExtensionCalcul | undefined): ResultatMoteur {
   lireDate(options.jusquau, 'Dernier jour à couvrir');
   if (options.aujourdhui !== undefined) {
     lireDate(options.aujourdhui, 'Date du jour');
@@ -875,6 +925,30 @@ export function calculerBilans(faits: FaitsMoteur, options: OptionsCalcul): Resu
       incoherencesParPeriode,
     }),
   );
+  // 5 ter. (temps 2B-1) Les dépenses saisies à la main qui ressemblent à une charge attendue (K14, R5.9).
+  const rapprochementsDepenses: RapprochementDepense[] = [];
+  if (extension?.saisiesDepenses !== undefined && extension.saisiesDepenses.length > 0) {
+    rapprochementsDepenses.push(
+      ...chercherDepensesRessemblantes(
+        {
+          faits,
+          versements,
+          rentrees,
+          distincts,
+          statuts,
+          echeances,
+          versementsParCle,
+          periodes,
+          periodeParCle,
+          debutDesEcheances,
+          finDesEcheances,
+          anomalies,
+          incoherencesParPeriode,
+        },
+        extension.saisiesDepenses,
+      ),
+    );
+  }
   rapprochements.sort(
     (a, b) => (a.type < b.type ? -1 : a.type > b.type ? 1 : 0) || (a.reference < b.reference ? -1 : a.reference > b.reference ? 1 : 0),
   );
@@ -912,9 +986,23 @@ export function calculerBilans(faits: FaitsMoteur, options: OptionsCalcul): Resu
     }
   }
 
+  // 6 bis. (temps 2B) Les budgets et les dépenses : contrôles propres au temps 2B, et ce que le reste libre paie en plus.
+  const supplement = extension?.controler({ periodes, periodesConnues: toutes, incoherencesParPeriode, anomalies, rapprochementsDepenses });
+  if (supplement !== undefined && supplement.surResteLibre.length !== periodes.length) {
+    throw new ErreurMoteur('Une extension du calcul doit donner, pour chaque période, ce que le reste libre paie en plus.');
+  }
+
   // 7. Les bilans.
   const bilans = periodes.map((periode, index) =>
-    construireBilan(periode, (lignesParPeriode[index] ?? []).sort(comparerLignes), faits, options, completudePourPeriode(completude, periode), incoherencesParPeriode[index] ?? []),
+    construireBilan(
+      periode,
+      (lignesParPeriode[index] ?? []).sort(comparerLignes),
+      faits,
+      options,
+      completudePourPeriode(completude, periode),
+      incoherencesParPeriode[index] ?? [],
+      supplement === undefined ? undefined : (supplement.surResteLibre[index] ?? 0),
+    ),
   );
 
   // 8. Les avertissements qui comparent les périodes voisines (A6), puis ceux qui dépendent de la date du jour.
@@ -1105,6 +1193,130 @@ function proche(montant: Centimes, reference: Centimes, pourcent: number): boole
   return montant * 100 >= reference * (100 - pourcent) && montant * 100 <= reference * (100 + pourcent);
 }
 
+interface EntreesCandidats {
+  echeancesParRegle: ReadonlyMap<string, Echeance[]>;
+  echeances: ReadonlyMap<string, Echeance>;
+  statuts: ReadonlyMap<string, StatutEcheance>;
+  estLibre: (echeance: Echeance) => boolean;
+}
+
+/** Les échéances de chaque règle, triées par date, et ce qui les rend « libres » (aucun versement, pas déclarées non versées). */
+function preparerRechercheDeCandidats(
+  echeances: ReadonlyMap<string, Echeance>,
+  statuts: ReadonlyMap<string, StatutEcheance>,
+  versementsParCle: ReadonlyMap<string, Versement[]>,
+): EntreesCandidats {
+  const echeancesParRegle = new Map<string, Echeance[]>();
+  for (const echeance of echeances.values()) {
+    if (echeance.informative) {
+      continue;
+    }
+    const liste = echeancesParRegle.get(echeance.regleId) ?? [];
+    liste.push(echeance);
+    echeancesParRegle.set(echeance.regleId, liste);
+  }
+  for (const liste of echeancesParRegle.values()) {
+    liste.sort((a, b) => comparerDates(a.dateNominale, b.dateNominale) || (a.cle < b.cle ? -1 : a.cle > b.cle ? 1 : 0));
+  }
+  const estLibre = (echeance: Echeance): boolean => !versementsParCle.has(echeance.cle) && statuts.get(echeance.cle)?.nonVerse !== true;
+  return { echeancesParRegle, echeances, statuts, estLibre };
+}
+
+interface SaisieACompare {
+  date: DateCivile;
+  montant: Centimes;
+  nature: NatureRegle;
+  personne: string | null;
+}
+
+/**
+ * Les échéances libres qui ressemblent à une saisie à la main : même nature, même personne quand les deux la connaissent, date
+ * nominale à `rayon` jours au plus, montant proche (15 % pour un montant exact, 40 % pour un approximatif ; prévu inconnu : le doute
+ * demeure). Pour chaque règle, seules l'échéance libre la plus proche avant et celle la plus proche après la date saisie comptent.
+ * Au-delà de 45 jours, un candidat est « éloigné » : proposé, jamais suggéré. Une suggestion exige UNE seule règle candidate, strictement
+ * la plus proche, à 15 jours au plus et 5 % au plus d'écart, pour un montant connu.
+ */
+function chercherCandidats(
+  saisie: SaisieACompare,
+  entrees: EntreesCandidats,
+  parametres: { rayon: number; regleAcceptee: (regleId: string) => boolean },
+): { candidats: CandidatRapprochement[]; suggestion: string | null } {
+  const { echeancesParRegle, echeances, statuts, estLibre } = entrees;
+  const candidats: CandidatRapprochement[] = [];
+  for (const [regleId, liste] of echeancesParRegle) {
+    const premiere = liste[0];
+    if (premiere === undefined || familleDeNature(premiere.nature) !== familleDeNature(saisie.nature) || !parametres.regleAcceptee(regleId)) {
+      continue;
+    }
+    // La plus proche libre AVANT la date saisie, et la plus proche libre à cette date ou APRÈS.
+    let avant: Echeance | undefined;
+    let apres: Echeance | undefined;
+    for (const echeance of liste) {
+      if (!estLibre(echeance)) {
+        continue;
+      }
+      if (comparerDates(echeance.dateNominale, saisie.date) < 0) {
+        avant = echeance;
+      } else if (apres === undefined) {
+        apres = echeance;
+      }
+    }
+    for (const echeance of [avant, apres]) {
+      if (echeance === undefined) {
+        continue;
+      }
+      const ecart = Math.abs(differenceEnJours(saisie.date, echeance.dateNominale));
+      if (ecart > parametres.rayon) {
+        continue;
+      }
+      if (saisie.personne !== null && echeance.personne !== null && saisie.personne !== echeance.personne) {
+        continue;
+      }
+      const statut = statuts.get(echeance.cle);
+      const attendu = statut !== undefined && statut.montant !== undefined ? statut.montant : echeance.montantPrevu;
+      const precision = statut?.precision ?? echeance.precision;
+      if (attendu !== null) {
+        const tolerance = precision === 'approximatif' ? TOLERANCE_MONTANT_APPROXIMATIF_EN_POURCENT : TOLERANCE_MONTANT_EXACT_EN_POURCENT;
+        if (!proche(saisie.montant, attendu, tolerance)) {
+          continue;
+        }
+      }
+      candidats.push({
+        cle: echeance.cle,
+        regleId,
+        dateNominale: echeance.dateNominale,
+        ecartEnJours: ecart,
+        ecartDateReelleEnJours: null,
+        eloigne: ecart > RAYON_SAISIE_SANS_RATTACHEMENT,
+      });
+    }
+  }
+  candidats.sort((a, b) => a.ecartEnJours - b.ecartEnJours || (a.cle < b.cle ? -1 : a.cle > b.cle ? 1 : 0));
+
+  // Aucune devinette : une suggestion exige UNE seule règle candidate (deux règles aux montants voisins : aucune suggestion),
+  // dont l'échéance la plus proche l'est nettement plus que l'autre voisine, très proche en date et en montant, au montant connu.
+  const premierCandidat = candidats[0];
+  const secondCandidat = candidats[1];
+  const unique =
+    premierCandidat !== undefined &&
+    new Set(candidats.map((c) => c.regleId)).size === 1 &&
+    (secondCandidat === undefined || premierCandidat.ecartEnJours < secondCandidat.ecartEnJours)
+      ? premierCandidat
+      : undefined;
+  const echeanceUnique = unique === undefined ? undefined : echeances.get(unique.cle);
+  const statutUnique = unique === undefined ? undefined : statuts.get(unique.cle);
+  const attenduUnique =
+    echeanceUnique === undefined ? null : statutUnique !== undefined && statutUnique.montant !== undefined ? statutUnique.montant : echeanceUnique.montantPrevu;
+  const suggestion =
+    unique !== undefined &&
+    attenduUnique !== null &&
+    unique.ecartEnJours <= ECART_MAXIMAL_SUGGESTION_EN_JOURS &&
+    proche(saisie.montant, attenduUnique, TOLERANCE_MONTANT_SUGGESTION_EN_POURCENT)
+      ? unique.cle
+      : null;
+  return { candidats, suggestion };
+}
+
 /**
  * Les saisies faites à la main SANS échéance (une rentrée occasionnelle : prime, 13ᵉ mois, cadeau… ; un versement « non prévu » :
  * charge payée, revenu reçu) qui ressemblent à une échéance attendue encore libre (K13). Deux conditions, jamais l'une sans l'autre :
@@ -1119,19 +1331,7 @@ function proche(montant: Centimes, reference: Centimes, pourcent: number): boole
  */
 function chercherSaisiesSansRattachement(contexte: ContexteSaisies): Rapprochement[] {
   const { faits, versements, rentrees, distincts, statuts, echeances, versementsParCle, periodes, periodeParCle, anomalies, incoherencesParPeriode } = contexte;
-  const echeancesParRegle = new Map<string, Echeance[]>();
-  for (const echeance of echeances.values()) {
-    if (echeance.informative) {
-      continue;
-    }
-    const liste = echeancesParRegle.get(echeance.regleId) ?? [];
-    liste.push(echeance);
-    echeancesParRegle.set(echeance.regleId, liste);
-  }
-  for (const liste of echeancesParRegle.values()) {
-    liste.sort((a, b) => comparerDates(a.dateNominale, b.dateNominale) || (a.cle < b.cle ? -1 : a.cle > b.cle ? 1 : 0));
-  }
-  const estLibre = (echeance: Echeance): boolean => !versementsParCle.has(echeance.cle) && statuts.get(echeance.cle)?.nonVerse !== true;
+  const entrees = preparerRechercheDeCandidats(echeances, statuts, versementsParCle);
 
   interface Saisie {
     type: 'versement' | 'rentree';
@@ -1173,74 +1373,10 @@ function chercherSaisiesSansRattachement(contexte: ContexteSaisies): Rapprocheme
     if (indexSaisie < 0 && (premiere === undefined || comparerDates(saisie.date, premiere.debut) < 0)) {
       continue;
     }
-    const candidats: CandidatRapprochement[] = [];
-    for (const [regleId, liste] of echeancesParRegle) {
-      const premiere = liste[0];
-      if (premiere === undefined || familleDeNature(premiere.nature) !== familleDeNature(saisie.nature)) {
-        continue;
-      }
-      // La plus proche libre AVANT la date saisie, et la plus proche libre à cette date ou APRÈS.
-      let avant: Echeance | undefined;
-      let apres: Echeance | undefined;
-      for (const echeance of liste) {
-        if (!estLibre(echeance)) {
-          continue;
-        }
-        if (comparerDates(echeance.dateNominale, saisie.date) < 0) {
-          avant = echeance;
-        } else if (apres === undefined) {
-          apres = echeance;
-        }
-      }
-      for (const echeance of [avant, apres]) {
-        if (echeance === undefined) {
-          continue;
-        }
-        const ecart = Math.abs(differenceEnJours(saisie.date, echeance.dateNominale));
-        if (ecart > RAYON_SAISIE_SANS_RATTACHEMENT) {
-          continue;
-        }
-        if (saisie.personne !== null && echeance.personne !== null && saisie.personne !== echeance.personne) {
-          continue;
-        }
-        const statut = statuts.get(echeance.cle);
-        const attendu = statut !== undefined && statut.montant !== undefined ? statut.montant : echeance.montantPrevu;
-        const precision = statut?.precision ?? echeance.precision;
-        if (attendu !== null) {
-          const tolerance = precision === 'approximatif' ? TOLERANCE_MONTANT_APPROXIMATIF_EN_POURCENT : TOLERANCE_MONTANT_EXACT_EN_POURCENT;
-          if (!proche(saisie.montant, attendu, tolerance)) {
-            continue;
-          }
-        }
-        candidats.push({ cle: echeance.cle, regleId, dateNominale: echeance.dateNominale, ecartEnJours: ecart, ecartDateReelleEnJours: null, eloigne: false });
-      }
-    }
+    const { candidats, suggestion } = chercherCandidats(saisie, entrees, { rayon: RAYON_SAISIE_SANS_RATTACHEMENT, regleAcceptee: () => true });
     if (candidats.length === 0) {
       continue;
     }
-    candidats.sort((a, b) => a.ecartEnJours - b.ecartEnJours || (a.cle < b.cle ? -1 : a.cle > b.cle ? 1 : 0));
-
-    // Aucune devinette : une suggestion exige UNE seule règle candidate (deux règles aux montants voisins : aucune suggestion),
-    // dont l'échéance la plus proche l'est nettement plus que l'autre voisine, très proche en date et en montant, au montant connu.
-    const premierCandidat = candidats[0];
-    const secondCandidat = candidats[1];
-    const unique =
-      premierCandidat !== undefined &&
-      new Set(candidats.map((c) => c.regleId)).size === 1 &&
-      (secondCandidat === undefined || premierCandidat.ecartEnJours < secondCandidat.ecartEnJours)
-        ? premierCandidat
-        : undefined;
-    const echeanceUnique = unique === undefined ? undefined : echeances.get(unique.cle);
-    const statutUnique = unique === undefined ? undefined : statuts.get(unique.cle);
-    const attenduUnique =
-      echeanceUnique === undefined ? null : statutUnique !== undefined && statutUnique.montant !== undefined ? statutUnique.montant : echeanceUnique.montantPrevu;
-    const suggestion =
-      unique !== undefined &&
-      attenduUnique !== null &&
-      unique.ecartEnJours <= ECART_MAXIMAL_SUGGESTION_EN_JOURS &&
-      proche(saisie.montant, attenduUnique, TOLERANCE_MONTANT_SUGGESTION_EN_POURCENT)
-        ? unique.cle
-        : null;
     resultat.push({ type: saisie.type, motif: 'saisie-sans-rattachement', reference: saisie.id, cleIntrouvable: null, regleId: null, candidats, suggestion });
 
     const premier = candidats[0];
@@ -1263,6 +1399,65 @@ function chercherSaisiesSansRattachement(contexte: ContexteSaisies): Rapprocheme
         code: 'K13',
         message: `${objet} du ${libelleDate(saisie.date)} ressemble à une échéance attendue de « ${regleDuPremier?.libelle ?? premier?.regleId ?? ''} » (${libelleDate(premier?.dateNominale ?? saisie.date)}) : le même argent risque d'être compté deux fois. Rattachez-le à cette échéance, ou confirmez qu'il est distinct.`,
         donnees: { reference: saisie.id, type: saisie.type, candidats: candidats.length },
+      });
+    }
+  }
+  return resultat;
+}
+
+/**
+ * Les dépenses saisies à la main (ou leurs parts, une par catégorie) qui ressemblent à une charge attendue encore libre (K14, R5.9).
+ * Comme K13, côté dépenses : même nature (une charge), même seuils de montant (15 % si le prévu est exact, 40 % s'il est approximatif ;
+ * prévu inconnu : le doute demeure), échéance libre de la MÊME catégorie. Écart de date : une échéance à plus de 45 jours (jusqu'à
+ * 366) est proposée mais jamais suggérée (R5.9.4). Une règle sans catégorie ne déclenche jamais K14. Le moteur propose, il ne
+ * rattache jamais seul : l'utilisateur rattache la part, ou confirme qu'elle est distincte (`elementsDistincts`).
+ */
+function chercherDepensesRessemblantes(contexte: ContexteSaisies, saisies: readonly SaisieDepense[]): RapprochementDepense[] {
+  const { faits, distincts, statuts, echeances, versementsParCle, periodes, periodeParCle, anomalies, incoherencesParPeriode } = contexte;
+  const entrees = preparerRechercheDeCandidats(echeances, statuts, versementsParCle);
+  const reglesParId = new Map(faits.regles.map((r) => [r.id, r] as const));
+  const resultat: RapprochementDepense[] = [];
+  for (const saisie of saisies) {
+    if (distincts.has(saisie.reference)) {
+      continue;
+    }
+    // Une dépense datée AVANT la première période n'est comptée dans aucune période (sauf choix de l'utilisateur de la compter dans
+    // la première) : aucun double comptage possible.
+    const premiere = periodes[0];
+    const dateDeComptage =
+      saisie.dansLaPremierePeriode === true && premiere !== undefined && comparerDates(saisie.date, premiere.debut) < 0 ? premiere.debut : saisie.date;
+    const indexSaisie = indexPeriodeContenant(periodes, dateDeComptage);
+    if (indexSaisie < 0 && (premiere === undefined || comparerDates(dateDeComptage, premiere.debut) < 0)) {
+      continue;
+    }
+    const { candidats, suggestion } = chercherCandidats(
+      { date: dateDeComptage, montant: saisie.montant, nature: 'charge', personne: null },
+      entrees,
+      { rayon: DISTANCE_MAXIMALE_RAPPROCHEMENT, regleAcceptee: (regleId) => reglesParId.get(regleId)?.categorie === saisie.categorie },
+    );
+    if (candidats.length === 0) {
+      continue;
+    }
+    resultat.push({ reference: saisie.reference, candidats, suggestion });
+    const premier = candidats[0];
+    const regleDuPremier = premier === undefined ? undefined : reglesParId.get(premier.regleId);
+    const objet = `La dépense « ${saisie.libelle} » (${saisie.reference})`;
+    anomalies.push({
+      code: 'depense-a-rapprocher',
+      message: `${objet} du ${libelleDate(saisie.date)} ressemble à ${candidats.length === 1 ? 'une échéance attendue' : 'des échéances attendues'} de la même catégorie : à rattacher, ou à confirmer comme distincte.`,
+    });
+    const touchees = new Set<number>(indexSaisie >= 0 ? [indexSaisie] : []);
+    for (const candidat of candidats) {
+      const index = periodeParCle.get(candidat.cle);
+      if (index !== undefined) {
+        touchees.add(index);
+      }
+    }
+    for (const index of [...touchees].sort((a, b) => a - b)) {
+      incoherencesParPeriode[index]?.push({
+        code: 'K14',
+        message: `${objet} du ${libelleDate(saisie.date)} ressemble à l'échéance attendue de « ${regleDuPremier?.libelle ?? premier?.regleId ?? ''} » (${libelleDate(premier?.dateNominale ?? saisie.date)}) : le même argent risque d'être compté deux fois. Rattachez-la à cette échéance, ou confirmez qu'elle est distincte.`,
+        donnees: { reference: saisie.reference, type: 'depense', candidats: candidats.length },
       });
     }
   }
@@ -1423,6 +1618,7 @@ function construireBilan(
   options: OptionsCalcul,
   completude: Record<CategorieFaits, EtatCompletude>,
   incoherencesDeLaPeriode: readonly Incoherence[],
+  surResteLibre?: Centimes,
 ): BilanPeriode {
   let revenus = 0;
   let charges = 0;
@@ -1459,7 +1655,8 @@ function construireBilan(
   const budgetsReserves = typeof reserve === 'function' ? reserve(periode) : (reserve ?? 0);
   verifierCentimes(budgetsReserves, 'Budgets réservés');
 
-  const sousTotalConnu = revenus - charges - epargnePrevue - budgetsReserves;
+  verifierCentimes(surResteLibre ?? 0, 'Dépenses payées par le reste libre');
+  const sousTotalConnu = revenus - charges - epargnePrevue - budgetsReserves - (surResteLibre ?? 0);
   // Une catégorie qui n'est pas déclarée « complète » est un MANQUE (R19.3) : aucun reste libre, même si chaque ligne connue est exacte.
   const categoriesACompleter = CATEGORIES.filter((categorie) => completude[categorie] !== 'complete');
   const calculPartiel = manques.length > 0 || categoriesACompleter.length > 0;
@@ -1547,6 +1744,7 @@ function construireBilan(
     charges,
     epargnePrevue,
     budgetsReserves,
+    ...(surResteLibre === undefined ? {} : { depensesSurResteLibre: surResteLibre }),
     resteLibre,
     sousTotalConnu,
     calculPartiel,
@@ -1563,7 +1761,11 @@ function construireBilan(
     equation:
       resteLibre === null
         ? null
-        : { gauche: revenus, droite: charges + epargnePrevue + budgetsReserves + resteLibre, juste: revenus === charges + epargnePrevue + budgetsReserves + resteLibre },
+        : {
+            gauche: revenus,
+            droite: charges + epargnePrevue + budgetsReserves + (surResteLibre ?? 0) + resteLibre,
+            juste: revenus === charges + epargnePrevue + budgetsReserves + (surResteLibre ?? 0) + resteLibre,
+          },
   };
 }
 
