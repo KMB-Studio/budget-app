@@ -28,3 +28,8 @@ Noms de dossiers, de fichiers et conventions techniques : en anglais accepté.
 
 ## Commandes
 `npm ci` · `npm run verifier` (contrôle des données, types, tests unitaires) · `npm run test:e2e` (navigateur) · `npm run build` · `npm run dev`.
+
+## Moteur financier (étape 2)
+- Règles de calcul validées le 8 déc. 2026 : `docs/regles-financieres-v2-1.md` (V2.1 révision b : précisions P1 à P5 et T1 à T4 ; les corrections C1 à C7 de `docs/decisions.md` priment sur la V1). Scénarios : `docs/scenarios-etape-2.md`.
+- **Temps 2A autorisé seul** (revenus, périodes, charges) : code dans `src/engine/`, tests dans `tests/unit/moteur/`, notes de réalisation dans `docs/moteur-etape-2a.md`, fiche de relecture `docs/etape-2a-recette.md`. **Temps 2B (budgets, dépenses, remboursements), 2C (report, provisions, épargne, bilans), laboratoire OCR et questionnaire de l'étape 3 : pas sans autorisation explicite.**
+- Le moteur est **pur** (aucun écran, stockage, horloge ni hasard ; la date du jour est un paramètre), **n'est pas encore branché sur l'application** et **ne reçoit jamais** âge, profil ni accompagnement (un test le vérifie). Montants en centimes entiers. Aucun test existant, aucune ancienne sauvegarde ni aucune protection ne doit être touché.
