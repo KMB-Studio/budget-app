@@ -13,10 +13,15 @@ import {
   type OptionsCalcul,
   type RegleRecurrente,
   type ResultatMoteur,
+  type CompletudeFaits,
+  type EtatCompletude,
   type StatutEcheance,
   type Versement,
+  toutesCompletes,
 } from '../../../src/engine/index';
 import { E, faits, jourChoisi, mensuelle } from './aides';
+import type { BilanPeriode } from '../../../src/engine/index';
+import { appliquerRapprochements } from '../../../src/engine/index';
 import { verifierInvariants } from './invariants';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -140,13 +145,18 @@ function tirage(graine: number): Tirage {
         }
       }
     })();
+    let debutRegle = peut(0.2) ? dateDuMois(2027, entier(1, 12), entier(1, 28)) : undefined;
+    let finRegle = peut(0.2) ? dateDuMois(2027, entier(1, 12), entier(1, 28)) : undefined;
+    if (debutRegle !== undefined && finRegle !== undefined && finRegle < debutRegle && !peut(0.04)) {
+      [debutRegle, finRegle] = [finRegle, debutRegle]; // une dernière échéance avant le début reste possible, mais rare (K10)
+    }
     regles.push({
       id: `r${i}`,
       nature: i === 0 ? 'revenu' : choix(natures),
       libelle: `Règle ${i}`,
       ...(peut(0.15) ? { informative: true } : {}),
-      ...(peut(0.2) ? { debut: dateDuMois(2027, entier(1, 12), entier(1, 28)) } : {}),
-      ...(peut(0.2) ? { derniereEcheance: dateDuMois(2027, entier(1, 12), entier(1, 28)) } : {}),
+      ...(debutRegle !== undefined ? { debut: debutRegle } : {}),
+      ...(finRegle !== undefined ? { derniereEcheance: finRegle } : {}),
       versions: [
         {
           dateEffet: '2020-01-01',
@@ -206,6 +216,7 @@ function tirage(graine: number): Tirage {
         complete: peut(0.6),
         ...(peut(0.15) ? { montant: peut(0.3) ? null : entier(0, 100_000) } : {}),
         ...(rattachement !== undefined ? { rattachement } : {}),
+        ...(peut(0.08) ? { dateNominale: ajouterJours(echeance.dateNominale, entier(-12, 40)) } : {}),
       });
     }
   }
@@ -226,9 +237,36 @@ function tirage(graine: number): Tirage {
     libelle: `Rentrée ${k}`,
   }));
 
+  // Un changement de date APRÈS les versements : le jour d'ancrage d'une règle mensuelle change, comme si l'utilisateur
+  // modifiait la date d'une règle déjà payée. Les versements rattachés aux anciennes dates deviennent orphelins.
+  if (peut(0.15)) {
+    const choisie = regles.find((r) => r.versions[0]?.frequence.type === 'mensuelle');
+    const version = choisie?.versions[0];
+    if (choisie !== undefined && version !== undefined && version.frequence.type === 'mensuelle') {
+      const ancre = version.frequence.ancrage;
+      version.frequence = { type: 'mensuelle', ancrage: dateDuMois(2026, Number(ancre.slice(5, 7)), entier(1, 31)) };
+    }
+  }
+
+  // Complétude déclarée : le plus souvent « c'est tout », parfois autre chose (« à compléter » est le défaut).
+  const completude: CompletudeFaits = {};
+  const autresEtats: EtatCompletude[] = ['a-completer', 'je-ne-sais-pas', 'prefere-ne-pas-repondre', 'plus-tard'];
+  for (const categorie of ['revenus', 'charges', 'epargne', 'budgets'] as const) {
+    if (peut(0.85)) {
+      completude[categorie] = 'complete';
+    } else if (peut(0.5)) {
+      completude[categorie] = choix(autresEtats);
+    }
+  }
+
   return {
-    f: { debutSuivi, reglagesPeriode, regles, statuts: [...statuts.values()], versements, rentreesOccasionnelles: rentrees },
-    options: { jusquau, aujourdhui: ajouterJours(debutSuivi, entier(30, 300)), budgetsReserves: entier(0, 200_000) },
+    f: { debutSuivi, reglagesPeriode, regles, completude, statuts: [...statuts.values()], versements, rentreesOccasionnelles: rentrees },
+    options: {
+      jusquau,
+      aujourdhui: ajouterJours(debutSuivi, entier(30, 300)),
+      budgetsReserves: entier(0, 200_000),
+      ...(peut(0.5) ? { avecPrevisions: true } : {}),
+    },
   };
 }
 
@@ -261,6 +299,10 @@ describe(`moteur — ${NOMBRE.toLocaleString('fr-FR')} situations tirées au has
     let calculees = 0;
     let partielles = 0;
     let avecEquation = 0;
+    let avecPrevisions = 0;
+    let avecOrphelins = 0;
+    let lignesDeplacees = 0;
+    let categoriesIncompletes = 0;
     for (let graine = 1; graine <= NOMBRE; graine += 1) {
       const t = tirage(graine);
       const resultat = calculerOuNull(t);
@@ -271,11 +313,20 @@ describe(`moteur — ${NOMBRE.toLocaleString('fr-FR')} situations tirées au has
       expect(verifierInvariants(t.f, resultat), `graine ${graine}`).toEqual([]);
       partielles += resultat.periodes.filter((p) => p.calculPartiel).length;
       avecEquation += resultat.periodes.filter((p) => p.equation !== null).length;
+      avecPrevisions += resultat.periodes.filter((p) => p.periode.previsionnelle).length;
+      avecOrphelins += resultat.rapprochements.length;
+      lignesDeplacees += resultat.periodes.flatMap((p) => p.lignes).filter((l) => l.dateNominaleInitiale !== null).length;
+      categoriesIncompletes += resultat.periodes.filter((p) => p.categoriesACompleter.length > 0).length;
     }
     // Le tirage doit réellement exercer les cas : des calculs complets, des calculs partiels, des refus rares.
     expect(calculees).toBeGreaterThan(NOMBRE * 0.9);
     expect(partielles).toBeGreaterThan(NOMBRE / 30);
     expect(avecEquation).toBeGreaterThan(NOMBRE);
+    // Les nouveaux chemins sont réellement tirés : prévisions, rattachements à proposer, échéances déplacées, listes incomplètes.
+    expect(avecPrevisions).toBeGreaterThan(NOMBRE / 100);
+    expect(avecOrphelins).toBeGreaterThan(NOMBRE / 200);
+    expect(lignesDeplacees).toBeGreaterThan(NOMBRE / 200);
+    expect(categoriesIncompletes).toBeGreaterThan(NOMBRE / 30);
   });
 
   it('l\'ordre de saisie est indifférent : mélanger règles, versements, précisions et réglages donne exactement le même résultat', () => {
@@ -324,7 +375,7 @@ describe(`moteur — ${NOMBRE.toLocaleString('fr-FR')} situations tirées au has
         informative: false,
         versions: r.versions.map((v) => ({ ...v, montant: null, frequence: v.frequence.type === 'irreguliere' ? { ...v.frequence, dates: v.frequence.dates.map((d) => ({ date: d.date, montant: null })) } : v.frequence })),
       }));
-      const sansFaits = { ...t.f, regles: inconnues, statuts: [], versements: [], rentreesOccasionnelles: [] };
+      const sansFaits = { ...t.f, regles: inconnues, completude: toutesCompletes(), statuts: [], versements: [], rentreesOccasionnelles: [] };
       const resultat = calculerOuNull({ f: sansFaits, options: t.options });
       if (resultat === null) {
         continue;
@@ -332,9 +383,90 @@ describe(`moteur — ${NOMBRE.toLocaleString('fr-FR')} situations tirées au has
       for (const bilan of resultat.periodes) {
         const contientUneLigne = bilan.lignes.length > 0;
         expect(bilan.calculPartiel, `graine ${graine} ${bilan.periode.debut}`).toBe(contientUneLigne);
-        expect(bilan.resteLibre === null).toBe(contientUneLigne);
+        expect(bilan.resteLibre === null).toBe(contientUneLigne || bilan.aVerifier);
       }
     }
+  });
+});
+
+/** Tout ce qui décrit une période, sauf les avertissements qui regardent la période voisine (A6) ou la durée (A5). */
+function essentielDeLaPeriode(bilan: BilanPeriode): unknown {
+  return {
+    debut: bilan.periode.debut,
+    lignes: bilan.lignes,
+    revenus: bilan.revenus,
+    charges: bilan.charges,
+    epargnePrevue: bilan.epargnePrevue,
+    resteLibre: bilan.resteLibre,
+    manques: bilan.manques,
+    categoriesACompleter: bilan.categoriesACompleter,
+    fiabilite: bilan.fiabilite,
+    echeancesParRegle: bilan.echeancesParRegle,
+  };
+}
+
+describe('moteur — le résultat d\'une période ne dépend jamais de la durée demandée (vérification n° 2)', () => {
+  it('600 situations : une durée courte et une durée longue donnent les mêmes lignes, totaux et restes libres pour les périodes communes', () => {
+    let comparees = 0;
+    for (let graine = 1; graine <= 600; graine += 1) {
+      const t = tirage(graine);
+      const long = calculerOuNull(t);
+      const court = calculerOuNull({ f: t.f, options: { ...t.options, jusquau: ajouterJours(t.f.debutSuivi, 20 + (graine % 70)) } });
+      if (long === null || court === null) {
+        continue;
+      }
+      for (const bilan of court.periodes) {
+        const autre = long.periodes.find((p) => p.periode.debut === bilan.periode.debut);
+        if (autre === undefined) {
+          // Seule la dernière période d'une durée courte peut manquer à la longue (changement de réglage, période ouverte).
+          expect(bilan, `graine ${graine} ${bilan.periode.debut}`).toBe(court.periodes[court.periodes.length - 1]);
+          continue;
+        }
+        const k12 = (b: BilanPeriode): boolean => b.incoherences.some((i) => i.code === 'K12');
+        if (k12(bilan) || k12(autre) || bilan.periode.previsionnelle || autre.periode.previsionnelle) {
+          continue; // le rayon des rattachements et les bornes prévisionnelles sont examinés par leurs propres tests
+        }
+        // La dernière période d'une durée courte, en paie à paie, peut avoir une fin différente : on compare le reste.
+        expect(essentielDeLaPeriode(bilan), `graine ${graine} ${bilan.periode.debut}`).toEqual(essentielDeLaPeriode(autre));
+        comparees += 1;
+      }
+    }
+    expect(comparees).toBeGreaterThan(800);
+  });
+});
+
+describe('moteur — appliquer les suggestions de rattachement ne crée jamais de double comptage', () => {
+  it('toutes les situations tirées qui ont des éléments orphelins : après avoir appliqué les suggestions, les contrôles de conservation sont vrais', () => {
+    let essais = 0;
+    for (let graine = 1; graine <= 4000; graine += 1) {
+      const t = tirage(graine);
+      const avant = calculerOuNull(t);
+      if (avant === null || avant.rapprochements.length === 0) {
+        continue;
+      }
+      const choix = avant.rapprochements
+        .filter((r) => r.suggestion !== null)
+        .map((r) => ({ type: r.type, reference: r.reference, cle: r.suggestion }));
+      let corriges;
+      try {
+        corriges = appliquerRapprochements(t.f, choix);
+      } catch (erreur) {
+        expect(erreur, `graine ${graine}`).toBeInstanceOf(ErreurMoteur);
+        continue; // deux précisions sur la même cible : refusé, jamais écrasé
+      }
+      const apres = calculerOuNull({ f: corriges, options: t.options });
+      if (apres === null) {
+        continue;
+      }
+      expect(verifierInvariants(corriges, apres), `graine ${graine}`).toEqual([]);
+      // Les éléments rattachés ne sont plus signalés.
+      const encore = new Set(apres.rapprochements.map((r) => `${r.type}:${r.reference}`));
+      for (const c of choix) {
+        expect(encore.has(`${c.type}:${c.reference}`), `graine ${graine} ${c.reference}`).toBe(false);
+      }
+      essais += 1;
+    }
+    expect(essais).toBeGreaterThan(30);
   });
 });
 

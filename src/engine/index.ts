@@ -6,7 +6,14 @@ export * from './dates.ts';
 export { cleEcheance, genererEcheances, lireCleEcheance } from './echeances.ts';
 export type { Echeance } from './echeances.ts';
 export { ErreurMoteur } from './erreurs.ts';
-export { genererPeriodes, indexPeriodeContenant, SEUIL_PERIODE_COURTE, SEUIL_PERIODE_LONGUE } from './periodes.ts';
-export type { EntreePeriodes } from './periodes.ts';
-export { calculerBilans } from './calcul.ts';
+export {
+  ajouterPeriodesPrevisionnelles,
+  genererPeriodes,
+  indexPeriodeContenant,
+  SEUIL_PERIODE_COURTE,
+  SEUIL_PERIODE_LONGUE,
+} from './periodes.ts';
+export type { EcheancePrincipaleAttendue, EntreePeriodes } from './periodes.ts';
+export { appliquerRapprochements, calculerBilans, proposerRapprochements, toutesCompletes } from './calcul.ts';
+export type { ChoixRapprochement } from './calcul.ts';
 export type * from './types.ts';

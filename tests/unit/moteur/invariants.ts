@@ -69,7 +69,10 @@ export function verifierInvariants(f: FaitsMoteur, resultat: ResultatMoteur): st
           problemes.push(`l'échéance ${e.cle} est comptée ${lignes.length} fois`);
         }
         const aUnPaiement = (f.versements ?? []).some((v) => v.echeanceCle === e.cle);
-        if (lignes.length === 0 && !principaux.has(regle.id) && !aUnPaiement) {
+        // Une échéance que l'utilisateur a déplacée (autre date, autre période) peut sortir des périodes calculées : visible, jamais perdue en silence.
+        const statut = (f.statuts ?? []).find((s) => s.cle === e.cle);
+        const deplacee = statut?.dateNominale !== undefined || statut?.rattachement !== undefined;
+        if (lignes.length === 0 && !principaux.has(regle.id) && !aUnPaiement && !deplacee) {
           problemes.push(`l'échéance ${e.cle} est perdue`);
         }
       }
@@ -81,6 +84,70 @@ export function verifierInvariants(f: FaitsMoteur, resultat: ResultatMoteur): st
     for (const l of bilan.lignes) {
       if (l.origine === 'echeance' && l.dateNominale !== null && comparerDates(l.dateNominale, f.debutSuivi) < 0) {
         problemes.push(`l'échéance ${l.id} est préparée avant le début du suivi`);
+      }
+    }
+  }
+
+  // 5 ter. Périodes prévisionnelles (de paie à paie) : elles ne suivent que la période ouverte, et chacune est ouverte par UNE
+  // échéance du revenu principal, jamais la même deux fois (aucun revenu n'est inventé ni compté deux fois).
+  const ouvertesPar = new Set<string>();
+  for (let i = 0; i < periodes.length; i += 1) {
+    const p = periodes[i]!.periode;
+    const avant = periodes[i - 1]?.periode;
+    if (p.previsionnelle) {
+      if (avant === undefined || !(avant.ouverte || avant.previsionnelle)) {
+        problemes.push(`période ${p.debut} : prévisionnelle sans période ouverte avant elle`);
+      }
+      if (p.ouverte || !p.finPrevue || p.ouvertePar === null) {
+        problemes.push(`période ${p.debut} : une période prévisionnelle a une fin prévue, n'est pas ouverte et a son échéance d'ouverture`);
+      } else if (ouvertesPar.has(p.ouvertePar)) {
+        problemes.push(`l'échéance ${p.ouvertePar} ouvre deux périodes prévisionnelles`);
+      } else {
+        ouvertesPar.add(p.ouvertePar);
+      }
+    } else if (p.ouvertePar !== null) {
+      problemes.push(`période ${p.debut} : une période réelle ne porte pas d'échéance d'ouverture prévue`);
+    }
+    if (p.ouverte && periodes[i + 1] !== undefined && !periodes[i + 1]!.periode.previsionnelle) {
+      problemes.push(`période ${p.debut} : ouverte mais suivie d'une période qui n'est pas prévisionnelle`);
+    }
+  }
+
+  // 5 quater. Éléments orphelins : proposés avec au moins un candidat, et la période qui les compte est « à vérifier » (K12).
+  for (const r of resultat.rapprochements) {
+    if (r.candidats.length === 0) {
+      problemes.push(`le rapprochement de ${r.reference} n'a aucun candidat`);
+    }
+    if (r.type === 'versement') {
+      const bilan = periodes.find((b) => b.lignes.some((l) => l.id === `versement:${r.reference}`));
+      if (bilan !== undefined && !bilan.incoherences.some((k) => k.code === 'K12')) {
+        problemes.push(`le versement orphelin ${r.reference} est compté dans une période qui n'est pas « à vérifier »`);
+      }
+    }
+  }
+  for (const bilan of periodes) {
+    for (const k of bilan.incoherences.filter((i) => i.code === 'K12')) {
+      if (!resultat.rapprochements.some((r) => r.reference === k.donnees.reference)) {
+        problemes.push(`période ${bilan.periode.debut} : K12 sans rapprochement proposé`);
+      }
+    }
+  }
+
+  // 5 quinquies. Aucun montant inventé : une ligne d'échéance vient d'une règle déclarée, et sans versement elle compte
+  // exactement son montant prévu (ou zéro si elle est déclarée non versée, ou rien si le montant est inconnu).
+  for (const bilan of periodes) {
+    for (const l of bilan.lignes) {
+      if (l.origine !== 'echeance') {
+        continue;
+      }
+      if (!f.regles.some((r) => r.id === l.regleId)) {
+        problemes.push(`la ligne ${l.id} ne vient d'aucune règle déclarée`);
+      }
+      if (l.versementIds.length === 0) {
+        const attendu = l.etat === 'non-verse' ? 0 : l.montantPrevu;
+        if (l.montantCompte !== attendu) {
+          problemes.push(`la ligne ${l.id} n'a aucun versement mais compte ${String(l.montantCompte)} au lieu de ${String(attendu)} (montant inventé)`);
+        }
       }
     }
   }
@@ -127,14 +194,28 @@ export function verifierInvariants(f: FaitsMoteur, resultat: ResultatMoteur): st
     if (JSON.stringify(manquants) !== JSON.stringify([...inconnus].sort())) {
       problemes.push(`période ${bilan.periode.debut} : un montant inconnu n'est pas signalé comme manquant`);
     }
-    if (bilan.calculPartiel !== (bilan.manques.length > 0)) {
+    if (bilan.calculPartiel !== (bilan.manques.length > 0 || bilan.categoriesACompleter.length > 0)) {
       problemes.push(`période ${bilan.periode.debut} : calcul partiel incohérent`);
     }
-    if (bilan.calculPartiel) {
+    // R19.3 : une catégorie qui n'est pas déclarée complète est un manque (déclaration absente = « à compléter »).
+    const attenduesIncompletes = (['revenus', 'charges', 'epargne', 'budgets'] as const).filter((c) => (f.completude?.[c] ?? 'a-completer') !== 'complete');
+    if (JSON.stringify(bilan.categoriesACompleter) !== JSON.stringify(attenduesIncompletes)) {
+      problemes.push(`période ${bilan.periode.debut} : les catégories à compléter ne sont pas celles déclarées`);
+    }
+    if (bilan.aVerifier !== (bilan.incoherences.length > 0)) {
+      problemes.push(`période ${bilan.periode.debut} : « à vérifier » incohérent`);
+    }
+    if (bilan.calculPartiel || bilan.aVerifier) {
       if (bilan.resteLibre !== null) {
-        problemes.push(`période ${bilan.periode.debut} : un montant inconnu est présenté avec un reste libre`);
+        problemes.push(`période ${bilan.periode.debut} : un manque ou une incohérence est présenté avec un reste libre`);
+      }
+      if (bilan.fiabilite !== 'insuffisant') {
+        problemes.push(`période ${bilan.periode.debut} : un résultat insuffisant n'est pas déclaré insuffisant`);
       }
     } else {
+      if (bilan.fiabilite !== 'probable') {
+        problemes.push(`période ${bilan.periode.debut} : au temps 2A, un résultat complet est « probable » (jamais « certain »)`);
+      }
       const attendu = revenus - charges - epargne - bilan.budgetsReserves;
       if (bilan.resteLibre !== attendu) {
         problemes.push(`période ${bilan.periode.debut} : reste libre ${String(bilan.resteLibre)} au lieu de ${attendu}`);

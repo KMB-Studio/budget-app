@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculerBilans, dateDuMois, genererEcheances, type BilanPeriode, type FaitsMoteur, type ResultatMoteur } from '../../../src/engine/index';
+import { calculerBilans, cleEcheance, dateDuMois, genererEcheances, type BilanPeriode, type FaitsMoteur, type ResultatMoteur } from '../../../src/engine/index';
 import { avecRecus, E, faits, jeuCommun, mensuelle, recu, regle } from './aides';
 import { verifierInvariants } from './invariants';
 
@@ -161,6 +161,148 @@ describe('moteur — les contrôles détectent les défauts volontaires', () => 
     const premiere = bilan(plafonne, 0);
     premiere.lignes = premiere.lignes.filter((l) => l.id !== 'loyer@2027-04-05');
     expect(verifierInvariants(f, plafonne)).not.toEqual([]);
+  });
+
+  describe('vérifications demandées le 8 décembre : listes incomplètes, versements orphelins, prévisions', () => {
+    const salaire = mensuelle('salaire', 'revenu', 'Salaire', E('2 000,00'), 28);
+    const loyer5 = mensuelle('loyer', 'charge', 'Loyer', E('1 100,00'), 5);
+
+    function sansDeclaration(): { f: FaitsMoteur; resultat: ResultatMoteur } {
+      const f = faits({ regles: [salaire, loyer5] });
+      delete f.completude;
+      return { f, resultat: calculerBilans(f, { jusquau: '2027-03-31' }) };
+    }
+
+    function orphelin(): { f: FaitsMoteur; resultat: ResultatMoteur } {
+      const f = faits({
+        regles: [salaire, mensuelle('loyer', 'charge', 'Loyer', E('1 100,00'), 10)],
+        versements: [{ id: 'v-ancien', echeanceCle: cleEcheance('loyer', '2027-01-05'), dateReelle: '2027-01-05', montant: E('1 100,00') }],
+        statuts: [{ cle: cleEcheance('loyer', '2027-01-05'), complete: true }],
+      });
+      return { f, resultat: calculerBilans(f, { jusquau: '2027-03-31' }) };
+    }
+
+    function previsions(): { f: FaitsMoteur; resultat: ResultatMoteur } {
+      const alice = mensuelle('alice', 'revenu', 'Salaire', E('1 900,00'), 26);
+      const f = avecRecus(faits({ regles: [alice, loyer5], reglagesPeriode: [{ type: 'paie-a-paie', dateEffet: '2020-01-01', regleRevenuPrincipalId: 'alice' }], debutSuivi: '2027-01-26' }), [
+        recu('alice', '2027-01-26', '2027-01-26', E('1 900,00')),
+      ]);
+      return { f, resultat: calculerBilans(f, { jusquau: '2027-05-31', aujourdhui: '2027-02-10', avecPrevisions: true }) };
+    }
+
+    it('les trois situations saines ne déclenchent aucun contrôle', () => {
+      for (const { f, resultat } of [sansDeclaration(), orphelin(), previsions()]) {
+        expect(verifierInvariants(f, resultat)).toEqual([]);
+      }
+      expect(sansDeclaration().resultat.periodes.every((b) => b.resteLibre === null)).toBe(true);
+      expect(orphelin().resultat.periodes[0]?.resteLibre).toBeNull();
+      expect(previsions().resultat.periodes.some((b) => b.periode.previsionnelle)).toBe(true);
+    });
+
+    const defauts: { nom: string; situation: () => { f: FaitsMoteur; resultat: ResultatMoteur }; fabriquer: (r: ResultatMoteur) => void }[] = [
+      {
+        nom: 'reste libre présenté alors que la liste de revenus n\'est pas déclarée complète',
+        situation: sansDeclaration,
+        fabriquer: (r) => {
+          const b = bilan(r, 0);
+          b.resteLibre = b.sousTotalConnu;
+          b.calculPartiel = false;
+        },
+      },
+      {
+        nom: 'résultat déclaré « probable » alors qu\'une catégorie est à compléter',
+        situation: sansDeclaration,
+        fabriquer: (r) => {
+          bilan(r, 0).fiabilite = 'probable';
+        },
+      },
+      {
+        nom: 'catégories à compléter oubliées (la liste est vide alors que rien n\'a été déclaré)',
+        situation: sansDeclaration,
+        fabriquer: (r) => {
+          bilan(r, 0).categoriesACompleter = [];
+        },
+      },
+      {
+        nom: 'versement orphelin : le reste libre est présenté comme fiable malgré le risque de double comptage',
+        situation: orphelin,
+        fabriquer: (r) => {
+          const b = bilan(r, 0);
+          b.incoherences = [];
+          b.aVerifier = false;
+          b.fiabilite = 'probable';
+          b.resteLibre = b.sousTotalConnu;
+        },
+      },
+      {
+        nom: 'versement orphelin : l\'incohérence K12 est retirée sans retirer la proposition de rattachement',
+        situation: orphelin,
+        fabriquer: (r) => {
+          bilan(r, 0).incoherences = bilan(r, 0).incoherences.filter((i) => i.code !== 'K12');
+          bilan(r, 0).aVerifier = bilan(r, 0).incoherences.length > 0;
+        },
+      },
+      {
+        nom: 'proposition de rattachement sans aucun candidat',
+        situation: orphelin,
+        fabriquer: (r) => {
+          r.rapprochements[0]!.candidats = [];
+        },
+      },
+      {
+        nom: 'prévision : un salaire attendu ouvre deux périodes prévisionnelles',
+        situation: previsions,
+        fabriquer: (r) => {
+          const prev = r.periodes.filter((b) => b.periode.previsionnelle);
+          prev[1]!.periode.ouvertePar = prev[0]!.periode.ouvertePar;
+        },
+      },
+      {
+        nom: 'prévision : une période prévisionnelle sans période ouverte avant elle',
+        situation: previsions,
+        fabriquer: (r) => {
+          const ouverte = r.periodes.find((b) => b.periode.ouverte)!;
+          ouverte.periode.ouverte = false;
+        },
+      },
+      {
+        nom: 'prévision : un revenu inventé (la ligne attendue compte plus que le montant de sa règle)',
+        situation: previsions,
+        fabriquer: (r) => {
+          const prev = r.periodes.find((b) => b.periode.previsionnelle)!;
+          const ligne = prev.lignes.find((l) => l.nature === 'revenu')!;
+          ligne.montantCompte = (ligne.montantCompte ?? 0) + E('500,00');
+          prev.revenus += E('500,00');
+          prev.sousTotalConnu += E('500,00');
+          prev.resteLibre = (prev.resteLibre ?? 0) + E('500,00');
+          prev.equation = { gauche: prev.revenus, droite: prev.revenus, juste: true };
+        },
+      },
+      {
+        nom: 'prévision : un revenu sans règle (ligne inventée dans une période prévisionnelle)',
+        situation: previsions,
+        fabriquer: (r) => {
+          const prev = r.periodes.find((b) => b.periode.previsionnelle)!;
+          prev.lignes.push({ ...prev.lignes.find((l) => l.nature === 'revenu')!, id: 'invente@2027-04-01', regleId: 'invente' });
+        },
+      },
+      {
+        nom: 'une période réelle qui porte une échéance d\'ouverture prévue',
+        situation: previsions,
+        fabriquer: (r) => {
+          bilan(r, 0).periode.ouvertePar = 'alice@2027-02-26';
+        },
+      },
+    ];
+
+    for (const { nom, situation: fabriqueSituation, fabriquer } of defauts) {
+      it(`détecté : ${nom}`, () => {
+        const { f, resultat } = fabriqueSituation();
+        const defectueux = copie(resultat);
+        fabriquer(defectueux);
+        expect(verifierInvariants(f, defectueux), nom).not.toEqual([]);
+      });
+    }
   });
 
   describe('copies défectueuses de calculs de dates (comparées au moteur)', () => {

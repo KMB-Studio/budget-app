@@ -80,6 +80,11 @@ export interface StatutEcheance {
   /** « Non versé » : un zéro CONNU (ce n'est pas un inconnu). */
   nonVerse?: boolean;
   rattachement?: Rattachement;
+  /**
+   * « Cette échéance-ci tombe un autre jour » : déplace UNE échéance sans changer sa clé, donc sans détacher ses
+   * versements. La période se choisit avec cette date ; le jour n'est plus « approximatif ».
+   */
+  dateNominale?: DateCivile;
 }
 
 /**
@@ -126,11 +131,29 @@ export interface ReglagePeriode {
   regleRevenuPrincipalId?: string;
 }
 
+/** Les quatre catégories de faits dont la liste peut être « complète » ou non (R19.3). */
+export type CategorieFaits = 'revenus' | 'charges' | 'epargne' | 'budgets';
+
+/**
+ * Ce que l'utilisateur a dit d'une liste : « c'est tout » / « aucun » la rend complète ; tout autre état est un MANQUE
+ * (R19.3). Aucun de ces états n'est un zéro.
+ */
+export type EtatCompletude = 'complete' | 'a-completer' | 'je-ne-sais-pas' | 'prefere-ne-pas-repondre' | 'plus-tard';
+
+/**
+ * États de complétude déclarés. PAR DÉFAUT, une catégorie absente est « à compléter » : le moteur ne suppose jamais
+ * qu'une liste est finie. « Charges » comprend les crédits ; « épargne » est l'épargne prévue ; « budgets » est fourni
+ * par l'appelant jusqu'au temps 2B.
+ */
+export type CompletudeFaits = Partial<Record<CategorieFaits, EtatCompletude>>;
+
 export interface FaitsMoteur {
   /** Rien n'est préparé ni inventé avant cette date. */
   debutSuivi: DateCivile;
   reglagesPeriode: ReglagePeriode[];
   regles: RegleRecurrente[];
+  /** Absent, ou catégorie absente : « à compléter » (jamais de reste libre complet sans « c'est tout » ni « aucun »). */
+  completude?: CompletudeFaits;
   statuts?: StatutEcheance[];
   versements?: Versement[];
   rentreesOccasionnelles?: RentreeOccasionnelle[];
@@ -146,6 +169,12 @@ export interface OptionsCalcul {
    * l'appelant donne ici le total réservé (un nombre pour toutes les périodes, ou une fonction de la période).
    */
   budgetsReserves?: Centimes | ((periode: Periode) => Centimes);
+  /**
+   * De paie à paie : calcule aussi les périodes SUIVANT la période ouverte, avec des bornes PRÉVISIONNELLES tirées des
+   * dates habituelles du revenu principal. Aucun revenu n'est inventé : seules les échéances des règles déclarées comptent.
+   * Sans cette option, les périodes s'arrêtent à la période ouverte (comportement d'origine).
+   */
+  avecPrevisions?: boolean;
 }
 
 export interface Periode {
@@ -165,6 +194,10 @@ export interface Periode {
   suiviCommenceLe: DateCivile | null;
   /** La période a été prolongée ou raccourcie par un changement de type (R2.9). */
   bornesModifiees: 'prolongee' | 'raccourcie' | null;
+  /** Paie à paie, après la période ouverte : début ET fin sont des prévisions (dates habituelles du revenu principal). */
+  previsionnelle: boolean;
+  /** Période prévisionnelle : clé de l'échéance du revenu principal dont la réception l'ouvrira (sinon `null`). */
+  ouvertePar: string | null;
 }
 
 export type EtatLigne = 'recu-paye' | 'partiel' | 'attendu' | 'estime' | 'inconnu' | 'non-verse';
@@ -187,6 +220,8 @@ export interface Ligne {
   montantRecu: Centimes;
   /** Ce que la ligne compte dans les totaux ; `null` = inconnu (jamais compté pour zéro). */
   montantCompte: Centimes | null;
+  /** Date prévue par la règle quand l'utilisateur a déplacé CETTE échéance (sinon `null`). */
+  dateNominaleInitiale: DateCivile | null;
   informative: boolean;
   versementIds: string[];
   datesReelles: DateCivile[];
@@ -212,7 +247,9 @@ export interface Anomalie {
     | 'versement-hors-periodes'
     | 'non-verse-mais-recu'
     | 'rattachement-impossible'
-    | 'statut-sans-echeance';
+    | 'statut-sans-echeance'
+    | 'versement-a-rapprocher'
+    | 'echeance-hors-periodes';
   message: string;
   versementId?: string;
   cle?: string;
@@ -230,6 +267,54 @@ export interface ZeroConnu {
   libelle: string;
   nature: NatureRegle;
   motif: 'mois-non-concerne';
+}
+
+export type CodeIncoherence = 'K1' | 'K4' | 'K10' | 'K12';
+
+/**
+ * Une incohérence trouvée à CHAQUE calcul (R19.8). Une période qui en porte une est « à vérifier » : le moteur ne donne
+ * alors AUCUN reste libre et ne la présente jamais comme fiable.
+ *  - K1 : les totaux ne sont pas la somme des lignes (équation de conservation fausse) ;
+ *  - K4 : deux périodes se chevauchent ou laissent un trou ;
+ *  - K10 : une règle dont la dernière échéance précède le début ;
+ *  - K12 *(proposée, à valider)* : un versement ou une précision rattaché à une échéance qui n'existe plus, alors qu'une
+ *    échéance voisine de la même règle reste à payer (risque de double comptage après un changement de date).
+ */
+export interface Incoherence {
+  code: CodeIncoherence;
+  message: string;
+  donnees: Record<string, string | number | boolean | null>;
+}
+
+export type FiabiliteBilan = 'insuffisant' | 'probable';
+
+/** Une échéance voisine à laquelle un versement ou une précision orphelins pourraient être rattachés. */
+export interface CandidatRapprochement {
+  cle: string;
+  dateNominale: DateCivile;
+  /** Écart avec la date de l'échéance disparue. */
+  ecartEnJours: number;
+  /** Versement : écart avec la date réelle la plus proche du versement ; `null` pour une précision. */
+  ecartDateReelleEnJours: number | null;
+}
+
+/**
+ * Un élément (versement ou précision) rattaché à une échéance qui n'existe plus. Le moteur PROPOSE, il ne rattache
+ * jamais tout seul : l'utilisateur choisit (`appliquerRapprochements`) ou détache le versement (« non prévu »).
+ */
+export interface Rapprochement {
+  type: 'versement' | 'statut';
+  /** Identifiant du versement, ou clé de la précision. */
+  reference: string;
+  cleIntrouvable: string;
+  regleId: string;
+  /** Du plus proche au plus éloigné. */
+  candidats: CandidatRapprochement[];
+  /**
+   * Seulement s'il n'y a AUCUNE hésitation : un seul candidat, ou un candidat nettement plus proche de l'ancienne date
+   * ET (pour un versement) de la date réelle. Sinon `null` : c'est à l'utilisateur de choisir.
+   */
+  suggestion: string | null;
 }
 
 export interface BilanPeriode {
@@ -250,8 +335,19 @@ export interface BilanPeriode {
   resteLibre: Centimes | null;
   /** Le même calcul avec les seuls montants connus. Ce n'est PAS un reste libre : à n'afficher qu'avec « il manque… ». */
   sousTotalConnu: Centimes;
+  /** Un montant est inconnu OU une catégorie n'est pas déclarée complète : aucun reste libre. */
   calculPartiel: boolean;
   manques: ManqueLigne[];
+  /** Catégories (revenus, charges, épargne, budgets) qui ne sont pas déclarées « complètes » : chacune est un manque (R19.3). */
+  categoriesACompleter: CategorieFaits[];
+  /** Incohérences trouvées dans cette période : si elle en a, elle est « à vérifier » (aucun reste libre). */
+  incoherences: Incoherence[];
+  aVerifier: boolean;
+  /**
+   * « Insuffisant » dès qu'il manque quelque chose ou qu'une incohérence existe (aucun montant unique) ; sinon « probable ».
+   * Jamais « certain » au temps 2A : « certain » exige que les dépenses soient à jour (R19.2, temps 2B et 2C).
+   */
+  fiabilite: FiabiliteBilan;
   /** Lignes dont le montant compté est une estimation (à marquer « estimé » partout où elles pèsent). */
   estimes: string[];
   zerosConnus: ZeroConnu[];
@@ -263,6 +359,10 @@ export interface BilanPeriode {
 
 export interface ResultatMoteur {
   periodes: BilanPeriode[];
+  /** Le dernier jour demandé est dans une période calculée. Faux : la période ouverte (paie à paie) n'a pas de suite prévue. */
+  horizonCouvert: boolean;
+  /** Versements et précisions à rattacher à une autre échéance (après un changement de date). Vide = rien à proposer. */
+  rapprochements: Rapprochement[];
   /** Versements qu'aucune période ne contient (avant le début du suivi, après le dernier jour couvert) : jamais perdus. */
   versementsHorsPeriodes: Versement[];
   rentreesHorsPeriodes: RentreeOccasionnelle[];

@@ -5,7 +5,7 @@
 ## 1. Ce que tu peux vérifier sans rien installer
 
 - Sur la page de la pull request, le contrôle **« Contrôles, tests et construction »** doit être **vert**. Il lance : le contrôle des données personnelles, les types, **tous les tests** (les anciens et les nouveaux), la construction du site et les essais en navigateur.
-- Les **anciens tests sont tous conservés** (197 avant ce temps) ; **131 tests du moteur** s'y ajoutent (**328** au total).
+- Les **anciens tests sont tous conservés** (197 avant ce temps) ; **234 tests du moteur** s'y ajoutent (**431** au total : 131 du premier rendu et 103 des quatre vérifications du 8 décembre).
 
 ## 2. Les chiffres de tes documents sont-ils reproduits ?
 
@@ -31,18 +31,28 @@
 
 ## 3. Les garanties vérifiées à chaque exécution
 
-- **Aucun centime perdu, aucun versement perdu ou compté deux fois, aucune échéance oubliée** : **20 000 situations tirées au hasard** (graine fixe, donc reproductibles).
+- **Aucun centime perdu, aucun versement perdu ou compté deux fois, aucune échéance oubliée** : **20 000 situations tirées au hasard** à chaque exécution (graine fixe, donc reproductibles) ; **un million** a aussi été exécuté avec succès le 8 décembre.
 - **Un montant inconnu n'est jamais compté zéro** (calcul partiel, avec ce qui manque) ; **un zéro connu se calcule**.
 - **L'ordre de saisie est indifférent** ; **recalculer donne le même résultat** ; **le profil ne change jamais un calcul** (1 080 combinaisons).
-- **Les tests savent échouer** : 19 défauts fabriqués exprès (échéance oubliée, double comptage, centime perdu, inconnu compté zéro, plafond à deux…) sont **tous détectés**.
+- **Les tests savent échouer** : 30 défauts fabriqués exprès (échéance oubliée, double comptage, centime perdu, inconnu compté zéro, plafond à deux, reste libre malgré une liste incomplète, versement orphelin non signalé, revenu inventé…) sont **tous détectés**.
 - **Le moteur est pur et non branché** : ni horloge, ni hasard, ni stockage, ni écran, ni âge ni profil ; **aucun fichier de l'application ne l'utilise** ; **aucune dépendance ajoutée**.
 
-## 4. Ce que je te demande de relire (11 choix de réalisation)
+## 3 bis. Les quatre vérifications que tu as demandées (8 décembre)
+
+Détail, preuves et décisions : **`docs/etape-2a-verifications.md`**. En bref :
+1. **Prévisions** : de paie à paie, les périodes suivantes peuvent être calculées (option `avecPrevisions`), avec des bornes **prévisionnelles** tirées des dates habituelles du salaire, **sans inventer de revenu**, recalculées quand le salaire arrive à une autre date.
+2. **Changement de date** : si la date d'une règle change après des paiements, le moteur **voit** que le même argent risque d'être compté deux fois (période « à vérifier », aucun reste libre), **propose** le rattachement sans le faire seul, et permet de **déplacer une seule échéance sans changer sa clé**. Le résultat ne dépend plus de la durée demandée.
+3. **Réserves** : le moteur donne, pour **toutes** les fréquences (bimestrielle, trimestrielle, semestrielle, annuelle, tous les N mois, dates saisies), ce qu'une réserve exigera. Le **calcul** reste au temps 2C ; une **règle R8 étendue** est proposée.
+4. **Listes incomplètes** : sans « c'est tout » (ou « aucun ») pour les revenus, les charges, l'épargne et les budgets, **il n'y a jamais de reste libre** ; la fiabilité n'est jamais « certaine » à ce stade.
+
+## 4. Ce que je te demande de relire (11 choix de réalisation + 7 décisions)
 
 Ce sont des détails que les règles ne donnaient pas mot pour mot. Ils sont listés dans `docs/moteur-etape-2a.md`, section « Choix de réalisation à relire ». Les trois qui comptent le plus :
 1. **« C'est complet »** : c'est **toi** qui le dis (un geste), comme pour l'acompte et le solde.
 2. **Changement de type de période** : la période en cours est **prolongée ou raccourcie** jusqu'à la date d'effet ; un effet dans une période **déjà terminée est refusé**.
-3. **Paie à paie** : le revenu principal **ouvre** sa période ; **les périodes suivantes ne sont pas prévues** tant que la paie n'est pas reçue.
+3. **Paie à paie** : le revenu principal **ouvre** sa période ; les périodes suivantes ne sont calculées que si l'écran le demande, avec des bornes **prévisionnelles** (décision D-A2).
+
+Les sept décisions **D-A1 à D-A7** (prévisions, K12, rayon de 45 jours, règle R8 étendue, complétude non datée, première période partielle) sont dans `docs/etape-2a-verifications.md`.
 
 ## 5. Ce qui n'est PAS fait (volontairement)
 

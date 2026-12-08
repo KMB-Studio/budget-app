@@ -4,6 +4,7 @@
 import {
   calculerBilans,
   cleEcheance,
+  toutesCompletes,
   type BilanPeriode,
   type Centimes,
   type DateCivile,
@@ -89,10 +90,15 @@ export function jourChoisi(jour: number, dateEffet: DateCivile = '2020-01-01'): 
   return { type: 'jour-choisi', jourChoisi: jour, dateEffet };
 }
 
+/**
+ * Des faits de test : les quatre catégories sont déclarées COMPLÈTES (« c'est tout », « aucun »), sauf indication contraire.
+ * Sans cette déclaration, le moteur ne donne jamais de reste libre (R19.3) : voir completude.test.ts.
+ */
 export function faits(partiel: Partial<FaitsMoteur> & { regles: RegleRecurrente[] }): FaitsMoteur {
   return {
     debutSuivi: '2027-01-01',
     reglagesPeriode: [MOIS_CIVIL],
+    completude: toutesCompletes(),
     ...partiel,
   };
 }

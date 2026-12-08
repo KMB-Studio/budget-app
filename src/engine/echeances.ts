@@ -25,6 +25,8 @@ export interface Echeance {
   informative: boolean;
   /** La date habituelle : elle SEULE choisit la période de l'échéance (R1.2, R2.5). */
   dateNominale: DateCivile;
+  /** Date de la règle quand l'utilisateur a déplacé CETTE échéance (la clé, elle, ne change jamais) ; sinon `null`. */
+  dateInitiale: DateCivile | null;
   /** Le jour n'était pas connu : le moteur a pris le 1er du mois (V2-3). */
   jourApproximatif: boolean;
   /** Montant prévu ; `null` = inconnu. */
@@ -232,6 +234,7 @@ export function genererEcheances(regle: RegleRecurrente, debut: DateCivile, finE
         personne: regle.personne ?? null,
         informative: regle.informative === true,
         dateNominale: date,
+        dateInitiale: null,
         jourApproximatif: approximatif,
         montantPrevu: montant,
         precision: version.precision,

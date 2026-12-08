@@ -149,7 +149,70 @@ function creerPeriode(
     finPrevue: etat.finPrevue,
     suiviCommenceLe: estLaPremiere && comparerDates(debut, debutSuivi) < 0 ? debutSuivi : null,
     bornesModifiees: etat.bornesModifiees,
+    previsionnelle: false,
+    ouvertePar: null,
   };
+}
+
+/** Une échéance du revenu principal qui n'est pas encore reçue, avec la date habituelle à laquelle on l'attend. */
+export interface EcheancePrincipaleAttendue {
+  cle: string;
+  dateNominale: DateCivile;
+}
+
+/**
+ * De paie à paie : prolonge la liste des périodes APRÈS la période ouverte, avec des bornes PRÉVISIONNELLES.
+ *  - la première période prévisionnelle commence à la fin prévue de la période ouverte (R2.4) ;
+ *  - chacune est ouverte par la réception d'une échéance du revenu principal encore attendue (`ouvertePar`) ;
+ *  - elle se termine à la date habituelle de l'échéance suivante (jamais moins d'un jour) ;
+ *  - quand il n'y a plus d'échéance attendue (règle terminée, aucune date saisie), on s'arrête : rien n'est inventé.
+ * Quand une réception réelle arrive, ces bornes sont recalculées : elles ne sont jamais enregistrées.
+ */
+export function ajouterPeriodesPrevisionnelles(
+  periodes: readonly Periode[],
+  attendues: readonly EcheancePrincipaleAttendue[],
+  jusquau: DateCivile,
+): Periode[] {
+  const resultat = [...periodes];
+  const derniere = resultat[resultat.length - 1];
+  if (derniere === undefined || !derniere.ouverte || derniere.type !== 'paie-a-paie' || derniere.revenuPrincipalId === null) {
+    return resultat;
+  }
+  const triees = [...attendues].sort((a, b) => comparerDates(a.dateNominale, b.dateNominale) || (a.cle < b.cle ? -1 : a.cle > b.cle ? 1 : 0));
+  let debut = derniere.fin;
+  for (let i = 0; i < triees.length; i += 1) {
+    if (comparerDates(debut, jusquau) > 0) {
+      break;
+    }
+    const ouvrante = triees[i];
+    const suivante = triees[i + 1];
+    if (ouvrante === undefined) {
+      break;
+    }
+    // Sans échéance suivante connue, la fin est prévue comme celle de la période ouverte (même durée que la précédente).
+    const jourSuivant = ajouterJours(debut, 1);
+    const fin =
+      suivante === undefined
+        ? ajouterJours(debut, resultat[resultat.length - 1]?.nombreDeJours ?? 30)
+        : comparerDates(suivante.dateNominale, jourSuivant) >= 0
+          ? suivante.dateNominale
+          : jourSuivant;
+    resultat.push({
+      debut,
+      fin,
+      nombreDeJours: differenceEnJours(debut, fin),
+      type: 'paie-a-paie',
+      revenuPrincipalId: derniere.revenuPrincipalId,
+      ouverte: false,
+      finPrevue: true,
+      suiviCommenceLe: null,
+      bornesModifiees: null,
+      previsionnelle: true,
+      ouvertePar: ouvrante.cle,
+    });
+    debut = fin;
+  }
+  return resultat;
 }
 
 /**
