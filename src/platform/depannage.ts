@@ -147,9 +147,6 @@ export async function construireRapport(donnees: DonneesRapport): Promise<string
   lignes.push(
     `Ouverture d'un fichier par double-clic : ${ouvertureDirecte ? 'possible avec ce navigateur (si l\'application est installée)' : 'non prise en charge sur cet appareil'}`,
   );
-  lignes.push(
-    `Réception par « Partager » : ${detecterPlateforme() === 'android' ? 'prévue sur Android (essai en cours : application installée et à jour requise, à confirmer par un essai réel)' : 'non prévue sur cet appareil'}`,
-  );
   let installees = 'non disponible';
   if (nav && typeof (nav as Navigator & { getInstalledRelatedApps?: unknown }).getInstalledRelatedApps === 'function') {
     try {

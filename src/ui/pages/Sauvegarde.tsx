@@ -6,8 +6,7 @@ import { EXTENSION_FICHIER, type FichierSauvegarde } from '../../backup/format';
 import { examinerFichier, ouvrirSauvegarde, restaurer, type SauvegardeOuverte } from '../../backup/restore';
 import { fr } from '../../i18n/fr';
 import { chronometre, noter, noterFinSelecteur, noterOuvertureSelecteur, redemarreePendantSelecteur } from '../../platform/depannage';
-import { prendreFichierRecu, surFichierRecu, surNombreOuvert, type OrigineFichierRecu } from '../../platform/fichier-recu';
-import { TAILLE_MAX_FICHIER } from '../../platform/partage-constantes';
+import { prendreFichierRecu, surFichierRecu, surNombreOuvert } from '../../platform/fichier-recu';
 import { ESPACES } from '../../storage/spaces';
 import { Alerte, ChampMotDePasse, EtapeTitre } from '../composants';
 import { Contexte } from '../contexte';
@@ -16,6 +15,7 @@ import { formaterDateHeure } from '../dates';
 import { decrire, FormulaireSauvegarde } from '../FormulaireSauvegarde';
 import { adresseSauvegarde, useModeSauvegarde, type ModeSauvegarde } from '../route';
 
+const TAILLE_MAX_FICHIER = 500 * 1024 * 1024;
 
 function retourAuxActions(): void {
   window.location.hash = adresseSauvegarde(null);
@@ -54,7 +54,6 @@ function RestaurerSauvegarde() {
   const [interrompu] = useState(() => redemarreePendantSelecteur());
   // Fichier ouvert par le système (double-clic sur ordinateur) : nombre de fichiers ouverts ensemble, ou null si le fichier vient du sélecteur.
   const [ouvertParLeSysteme, setOuvertParLeSysteme] = useState<number | null>(null);
-  const [origineRecu, setOrigineRecu] = useState<OrigineFichierRecu>('ordinateur');
 
   useEffect(() => {
     if (interrompu) {
@@ -130,11 +129,10 @@ function RestaurerSauvegarde() {
         return;
       }
       setOuvertParLeSysteme(recu.nombre);
-      setOrigineRecu(recu.origine ?? 'ordinateur');
       if (!recu.fichier) {
         reinitialiser();
         setSucces(null);
-        setErreur(recu.origine === 'partage' ? fr.sauvegarde.partageImpossible : fr.sauvegarde.ouvertureImpossible);
+        setErreur(fr.sauvegarde.ouvertureImpossible);
         return;
       }
       void chargerRef.current(recu.fichier);
@@ -242,7 +240,6 @@ function RestaurerSauvegarde() {
               <li>{aide.telecharge[ctx.plateforme]}</li>
               <li>{aide.cle}</li>
               {ctx.plateforme === 'ordinateur' ? <li>{aide.doubleClic}</li> : null}
-              {ctx.plateforme === 'android' ? <li>{aide.partager}</li> : null}
               <li>{aide.nom}</li>
             </ul>
           </details>
@@ -260,7 +257,7 @@ function RestaurerSauvegarde() {
           <EtapeTitre numero={2} total={3} titre={t.etapeMotDePasseRestauration} />
           {ouvertParLeSysteme !== null ? (
             <Alerte type="info" role="status">
-              {origineRecu === 'partage' ? t.recuParPartage : t.ouvertDepuisOrdinateur}
+              {t.ouvertDepuisOrdinateur}
             </Alerte>
           ) : null}
           {ouvertParLeSysteme !== null && ouvertParLeSysteme > 1 ? (
