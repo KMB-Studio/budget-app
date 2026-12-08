@@ -199,8 +199,6 @@ export const fr = {
     redemarre: `${NOM_APPLICATION} a redémarré pendant le choix du fichier. Choisissez-le de nouveau.`,
     ouvertDepuisOrdinateur: 'Ce fichier a été ouvert depuis votre ordinateur. Rien n\'est remplacé sans votre mot de passe et votre confirmation.',
     plusieursFichiersOuverts: `Plusieurs fichiers ont été ouverts ensemble. ${NOM_APPLICATION} en traite un seul à la fois : voici le premier. Rouvrez les autres ensuite.`,
-    recuParPartage: `Ce fichier a été reçu par « Partager ». Rien n'est remplacé sans votre mot de passe et votre confirmation.`,
-    partageImpossible: `Le fichier partagé n'a pas pu être reçu. Enregistrez-le sur votre téléphone, puis choisissez-le avec le bouton ci-dessous.`,
     ouvertureImpossible: 'Le fichier n\'a pas pu être lu (il a peut-être été déplacé ou supprimé). Choisissez-le avec le bouton ci-dessous.',
     ouEstMonFichier: 'Où est mon fichier ?',
     aideFichier: {
@@ -213,7 +211,6 @@ export const fr = {
         ordinateur: `Téléchargé depuis ${NOM_APPLICATION} : dossier « Téléchargements » de votre ordinateur, ou celui que vous avez choisi.`,
       },
       cle: 'Sur une clé USB ou dans un cloud : copiez-le d\'abord sur cet appareil.',
-      partager: `Sur Android, avec ${NOM_APPLICATION} installée (essai en cours) : depuis WhatsApp ou « Fichiers », touchez « Partager », puis ${NOM_APPLICATION} dans la liste. Le bouton ci-dessous fonctionne toujours.`,
       doubleClic: `Sur ordinateur, avec ${NOM_APPLICATION} installée : double-cliquez sur le fichier « .kombien » pour l'ouvrir directement ici.`,
       nom: 'Le nom du fichier n\'a pas d\'importance : la date et l\'heure de création sont lues à l\'intérieur et affichées avant tout remplacement.',
     },

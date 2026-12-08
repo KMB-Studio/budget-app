@@ -143,7 +143,7 @@ alors que `canShare()` répond « oui ». Analyse complète : `KOMBIEN_Analyse_R
 | Q1 | Corrections du lot B0 | OUI | Livrées en 0.1.3 (ci-dessous). |
 | Q2 | « Transférer » : téléchargement guidé sous Chrome et Edge | OUI | La feuille de partage n'est plus proposée sur Android ni sur ordinateur ; seul **iPhone/iPad** la garde (non testé). |
 | Q3 | Ouverture directe par double-clic sur ordinateur (lot B1) | OUI | Autorisé le 6 déc. (20:28Z) après les essais du B0 ; livré en **0.1.4** (ci-dessous). |
-| Q4 | Réception par « Partager → KOMBIEN » sur Android (lot B2) : expérimentation, puis validation selon les résultats | OUI | Expérimentation autorisée le 6 déc. (21:17Z) ; livrée en **0.1.5** (ci-dessous). **B2 est abandonné** si la réception directe n'est pas assez fiable sur Android. |
+| Q4 | Réception par « Partager → KOMBIEN » sur Android (lot B2) : expérimentation, puis validation selon les résultats | OUI | Expérimentation livrée en **0.1.5**, puis **ABANDONNÉE** par le propriétaire le 8 déc. 2026 (KOMBIEN n'apparaît pas dans le menu de partage de son Samsung) et **retirée en 0.1.6** (ci-dessous). |
 | Q5 | Option « Passer à Mon budget et continuer » | **Retirée** | Non développée. |
 
 Consignes impératives du propriétaire : préserver le **sélecteur de fichiers Android actuel** ; conserver le **format `.kombien`** et sa compatibilité ; maintenir **toutes les protections** ;
@@ -179,7 +179,7 @@ Autorisé par le propriétaire le 6 décembre 2026 (20:28Z). **B2 et l'étape 2 
 - **Limites** : le vrai double-clic du système d'exploitation n'est **pas testable automatiquement** (simulé par un faux `launchQueue`) ; seuls les essais du propriétaire le prouvent. Android : pas d'association de fichiers dans Chrome (B2 = « Partager → application », non commencé). iPhone : non testé.
 - **Version** : 0.1.4 (une version par lot).
 
-### Version 0.1.5 — deux petites corrections du lot B1 et expérimentation du lot B2
+### Version 0.1.5 — deux petites corrections du lot B1 (conservées) et expérimentation du lot B2 (abandonnée, retirée en 0.1.6)
 
 Essais B1 du propriétaire (6 déc., Windows + Samsung Android) : 14 essais réussis. Autorisation du 6 décembre (21:17Z) : corriger les deux petites anomalies **sans multiplier les versions** (donc dans la 0.1.5), et **expérimenter B2**. **L'étape 2 n'est pas commencée.**
 
@@ -196,6 +196,15 @@ Essais B1 du propriétaire (6 déc., Windows + Samsung Android) : 14 essais réu
 - **Critères d'abandon** (à confirmer par le propriétaire d'après ses essais) : si KOMBIEN n'apparaît pas dans la feuille de partage, si le fichier n'arrive pas de façon régulière (par exemple 5 essais consécutifs par application d'origine : WhatsApp, Fichiers, Gmail), ou si la mise à jour de l'application installée l'oblige à la réinstaller, **B2 est abandonné** et la récupération manuelle reste la méthode. Ce serait alors du code à retirer sans toucher au reste.
 - **Limites** : la vraie feuille de partage d'Android, le WebAPK, WhatsApp et la mise à jour de l'application installée **ne sont pas testables ici** ; mes tests envoient un vrai formulaire multipart au service worker (réception, cache, redirection, vidage, hors connexion) mais **ne prouvent pas** la fiabilité sur le téléphone. L'application installée doit d'abord être **mise à jour** (bouton « Mettre à jour »), puis Android met à jour l'installation à son rythme (au lancement, au plus une fois par jour environ, téléphone en charge et sur Wi-Fi). **Ne jamais réinstaller sans sauvegarde.**
 - **Version** : 0.1.5 (corrections + B2, une seule version).
+
+### Version 0.1.6 — retrait du lot B2 (abandon décidé le 8 décembre 2026)
+
+Le propriétaire a **validé le critère des cinq essais consécutifs** mais, KOMBIEN n'apparaissant **toujours pas** dans le menu de partage de son Samsung (même après fermeture et réouverture de l'application, avant la fin du délai possible de 48 h),
+il **abandonne cette fonctionnalité facultative** : « notre priorité reste la gestion du budget et les économies, pas le partage des sauvegardes ». **La cause de l'absence dans le menu n'a pas été établie** (mise à jour de l'installation Android non encore appliquée, ou type de fichier non reconnu) : elle ne sera pas recherchée.
+- **Retiré** : `share_target` du manifeste, interception du service worker (`src/sw.ts` revenu à son état de la 0.1.4), réception et cache temporaire (`src/platform/partage-constantes.ts` supprimé, fonctions de réception par partage supprimées de `src/platform/fichier-recu.ts`), textes et aide « Partager », ligne de dépannage « Réception par « Partager » », fiche d'essais B2.
+- **Conservé tel quel** : la **récupération manuelle** (sélecteur de fichiers Android identique, qui fonctionne parfaitement), le lot **B0** (0.1.3), le lot **B1** (double-clic ordinateur, validé), les **deux corrections de la 0.1.5** (avertissement quand plusieurs lancements, message d'un fichier invalide), le format `.kombien`, les protections, le hors connexion.
+- **Effet sur les appareils** : la mise à jour retire la cible de partage du manifeste ; Android met à jour l'installation à son rythme. Aucun fichier partagé n'a jamais été reçu (le cache temporaire n'est créé que par un partage) ; **aucune donnée n'est touchée**. Aucune réinstallation n'est nécessaire.
+- **Version** : 0.1.6. **Étape 2 : pas commencée.**
 
 ### Points de vigilance à respecter pour les règles financières v2 (étape 2)
 

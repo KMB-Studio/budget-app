@@ -5,13 +5,11 @@ import {
   fichierRecuEnAttente,
   FENETRE_LANCEMENTS_MS,
   installerReceptionFichiers,
-  installerReceptionPartage,
   oublierLancements,
   prendreFichierRecu,
   surFichierRecu,
   surNombreOuvert,
 } from '../../src/platform/fichier-recu';
-import { CACHE_PARTAGE, clePartage, ENTETE_NOM, ENTETE_NOMBRE, ENTETE_RECU_A } from '../../src/platform/partage-constantes';
 
 type Consommateur = (parametres: { files?: Array<{ getFile: () => Promise<File> }> }) => void | Promise<void>;
 
@@ -71,7 +69,7 @@ describe('fichier ouvert par le système (double-clic)', () => {
     const fichier = new File(['contenu'], 'KOMBIEN-06-12-26-14h30.kombien');
     await f.consommateur()({ files: [{ getFile: async () => fichier }] });
     expect(f.hash()).toBe('#/sauvegarde/recuperer');
-    expect(prendreFichierRecu()).toEqual({ fichier, nombre: 1, origine: 'ordinateur' });
+    expect(prendreFichierRecu()).toEqual({ fichier, nombre: 1 });
   });
 
   it('plusieurs fichiers ouverts ensemble : le premier seulement, et le nombre est gardé pour prévenir l\'utilisateur', async () => {
@@ -80,14 +78,14 @@ describe('fichier ouvert par le système (double-clic)', () => {
     const premier = new File(['1'], 'a.kombien');
     const second = new File(['2'], 'b.kombien');
     await f.consommateur()({ files: [{ getFile: async () => premier }, { getFile: async () => second }] });
-    expect(prendreFichierRecu()).toEqual({ fichier: premier, nombre: 2, origine: 'ordinateur' });
+    expect(prendreFichierRecu()).toEqual({ fichier: premier, nombre: 2 });
   });
 
   it('un fichier illisible (déplacé, supprimé) est signalé sans planter', async () => {
     const f = fenetre(true);
     installerReceptionFichiers();
     await f.consommateur()({ files: [{ getFile: async () => { throw new DOMException('introuvable', 'NotFoundError'); } }] });
-    expect(prendreFichierRecu()).toEqual({ fichier: null, nombre: 1, origine: 'ordinateur' });
+    expect(prendreFichierRecu()).toEqual({ fichier: null, nombre: 1 });
     expect(f.hash()).toBe('#/sauvegarde/recuperer');
   });
 });
@@ -116,7 +114,7 @@ describe('deux fichiers ouverts ensemble = deux lancements d\'un fichier (cas ob
     await f.consommateur()({ files: [{ getFile: async () => second }] });
     arreter();
     expect(nombres).toEqual([2]);
-    expect(prendreFichierRecu()).toEqual({ fichier: premier, nombre: 2, origine: 'ordinateur' });
+    expect(prendreFichierRecu()).toEqual({ fichier: premier, nombre: 2 });
   });
 
   it('même si le premier fichier est déjà pris par l\'écran, le second lancement met le nombre à jour', async () => {
@@ -129,105 +127,5 @@ describe('deux fichiers ouverts ensemble = deux lancements d\'un fichier (cas ob
     await f.consommateur()({ files: [{ getFile: async () => new File(['2'], 'b.kombien') }] });
     expect(nombres).toEqual([2]);
     expect(fichierRecuEnAttente()).toBe(false);
-  });
-});
-
-function cacheFictif(): { caches: unknown; contenu: Map<string, Response>; supprimes: string[] } {
-  const contenu = new Map<string, Response>();
-  const supprimes: string[] = [];
-  const caches = {
-    delete: async (nom: string) => {
-      supprimes.push(nom);
-      contenu.clear();
-      return true;
-    },
-    open: async () => ({
-      match: async (cle: string) => contenu.get(cle)?.clone(),
-      put: async (cle: string, reponse: Response) => void contenu.set(cle, reponse),
-    }),
-  };
-  return { caches, contenu, supprimes };
-}
-
-function fenetrePartage(recherche: string): { adresse: () => string; hash: () => string } {
-  const lieu = { search: recherche, pathname: '/budget-app/', hash: '#/sauvegarde/recuperer', origin: 'https://exemple.test' };
-  vi.stubGlobal('window', {
-    location: lieu,
-    history: { replaceState: (_a: unknown, _b: string, url: string) => void (lieu.search = url.includes('?') ? '?' : '') },
-  });
-  return { adresse: () => lieu.search, hash: () => lieu.hash };
-}
-
-describe('réception par « Partager » (Android, expérimental)', () => {
-  const cle = clePartage('https://exemple.test/budget-app/');
-
-  function reponsePartagee(texte: string, nom: string, nombre = 1): Response {
-    return new Response(texte, {
-      headers: { [ENTETE_NOM]: encodeURIComponent(nom), [ENTETE_NOMBRE]: String(nombre), [ENTETE_RECU_A]: String(Date.now() - 120) },
-    });
-  }
-
-  it('lit le fichier du cache temporaire, VIDE le cache aussitôt, et le dépose pour « Récupérer » (rien n\'est restauré)', async () => {
-    const c = cacheFictif();
-    c.contenu.set(cle, reponsePartagee('contenu chiffré', 'KOMBIEN-06-12-26-14h30.kombien'));
-    vi.stubGlobal('caches', c.caches);
-    const f = fenetrePartage('?partage=1');
-    await installerReceptionPartage();
-    const recu = prendreFichierRecu();
-    expect(recu?.origine).toBe('partage');
-    expect(recu?.nombre).toBe(1);
-    expect(recu?.fichier?.name).toBe('KOMBIEN-06-12-26-14h30.kombien');
-    expect(await recu?.fichier?.text()).toBe('contenu chiffré');
-    expect(c.supprimes).toContain(CACHE_PARTAGE);
-    expect(c.contenu.size).toBe(0);
-    expect(f.adresse()).toBe('');
-    expect(f.hash()).toBe('#/sauvegarde/recuperer');
-  });
-
-  it('un nom de fichier avec accents et espaces est retrouvé tel quel (jamais utilisé pour décider quoi que ce soit)', async () => {
-    const c = cacheFictif();
-    c.contenu.set(cle, reponsePartagee('x', 'Sauvegarde été 2026 (1).kombien', 2));
-    vi.stubGlobal('caches', c.caches);
-    fenetrePartage('?partage=1');
-    await installerReceptionPartage();
-    const recu = prendreFichierRecu();
-    expect(recu?.fichier?.name).toBe('Sauvegarde été 2026 (1).kombien');
-    expect(recu?.nombre).toBe(2);
-  });
-
-  it('partage annoncé mais fichier introuvable : message prévu (fichier nul), cache vidé, rien ne plante', async () => {
-    const c = cacheFictif();
-    vi.stubGlobal('caches', c.caches);
-    fenetrePartage('?partage=1');
-    await installerReceptionPartage();
-    expect(prendreFichierRecu()).toEqual({ fichier: null, nombre: 1, origine: 'partage' });
-  });
-
-  it('échec annoncé par le service worker (fichier vide, trop gros, erreur) : message prévu, cache vidé', async () => {
-    for (const echec of ['vide', 'trop-gros', 'erreur']) {
-      const c = cacheFictif();
-      vi.stubGlobal('caches', c.caches);
-      fenetrePartage(`?partage=${echec}`);
-      await installerReceptionPartage();
-      expect(prendreFichierRecu()).toEqual({ fichier: null, nombre: 1, origine: 'partage' });
-      expect(c.supprimes).toContain(CACHE_PARTAGE);
-    }
-  });
-
-  it('démarrage normal (sans « ?partage= ») : tout fichier partagé resté dans le cache est supprimé, rien n\'est déposé', async () => {
-    const c = cacheFictif();
-    c.contenu.set(cle, reponsePartagee('oublié', 'a.kombien'));
-    vi.stubGlobal('caches', c.caches);
-    fenetrePartage('');
-    await installerReceptionPartage();
-    expect(fichierRecuEnAttente()).toBe(false);
-    expect(c.supprimes).toContain(CACHE_PARTAGE);
-    expect(c.contenu.size).toBe(0);
-  });
-
-  it('sans cache disponible dans le navigateur : aucune erreur', async () => {
-    vi.stubGlobal('caches', undefined);
-    fenetrePartage('');
-    await expect(installerReceptionPartage()).resolves.toBeUndefined();
   });
 });
