@@ -207,6 +207,16 @@ Demandés par le propriétaire le 5 décembre 2026 ; à vérifier **lors de la r
 3. **Ne jamais présenter un calcul incohérent comme un montant fiable** : afficher « calcul partiel » ou « informations insuffisantes » (certain / probable / insuffisant).
 4. **Compatibilité des anciennes sauvegardes** conservée à chaque évolution de la structure ou du format.
 
+## Étape 2, temps 2A — clôture et points de vigilance obligatoires avant le raccordement du moteur (8 décembre 2026)
+
+Le propriétaire a **validé le cahier V1.10 et les résultats du temps 2A** (485 tests, un million de situations, contrôle GitHub vert) et **clôture le temps 2A** (message du 8 décembre 2026, 11 h 48 UTC). Le moteur reste **pur et non branché**. **Avant tout raccordement du moteur à l'application**, ces trois points de vigilance sont **obligatoires** : le raccordement ne commence pas tant qu'ils n'ont pas été traités et validés par le propriétaire.
+
+1. **Double comptage quand les montants réellement reçus diffèrent fortement des montants prévus.** Le contrôle K13 ne propose un rapprochement que si le montant saisi est proche de celui de l'échéance libre (15 % pour un montant exact, 40 % pour un montant approximatif). Une prime prévue 1 200 € et reçue 300 € (ou 1 500 €), ou un salaire estimé 1 900 € et reçu 2 800 €, saisis **à la main sans rattachement**, ne sont **pas** signalés (vérifié) : les deux lignes sont comptées et un reste libre est donné. À traiter avant le raccordement : l'écran de saisie propose **toujours** le rattachement à une échéance libre de même nature, **quel que soit l'écart de montant** ; décider avec le propriétaire si le moteur doit aussi demander confirmation au-delà des seuils ; essais avec de grands écarts (acompte, prime partielle, salaire exceptionnel, régularisation).
+2. **Rattachements incertains au-delà de 366 jours.** Au-delà de 366 jours, aucune échéance voisine n'est proposée : le versement est compté « non prévu » avec seulement l'anomalie `echeance-introuvable` (vérifié : aucune période n'est « à vérifier » et un reste libre est donné). À traiter avant le raccordement : l'anomalie doit être **visible et traitée à l'écran** ; décider si ce cas doit aussi rendre la période « à vérifier » ; essais avec des règles annuelles ou irrégulières très espacées.
+3. **Seuils de détection des doublons à vérifier lors d'essais de saisie réels.** Les seuils (45 jours, rayon local d'au moins 45 jours, 15 % et 40 % d'écart de montant, 5 % et 15 jours pour une suggestion) sont **provisoires**. À mesurer avec le propriétaire sur de **vraies saisies** : alertes inutiles (une dépense « non prévue » voisine d'une charge récurrente), doublons manqués, clarté des questions. Les seuils se règlent dans `src/engine/calcul.ts` ; aucun changement sans son accord.
+
+Détail du moteur : `docs/etape-2a-corrections.md`. Ordre des fusions et programme du temps 2B : documents remis au propriétaire (rien n'est fusionné, le temps 2B n'est pas commencé).
+
 ## Choix techniques de l'étape 1
 
 | Sujet | Choix | Raison |
