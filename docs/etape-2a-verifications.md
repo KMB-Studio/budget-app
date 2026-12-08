@@ -77,13 +77,15 @@ Tu as demandé, avant la validation définitive du temps 2A, de vérifier quatre
 
 ## Preuves
 
-- **431 tests unitaires** (197 anciens conservés + **234 pour le moteur**, dont 103 nouveaux) ; contrôle des données personnelles, types et tests : `npm run verifier` vert.
+- **431 tests unitaires** au premier rendu des vérifications (197 anciens conservés + **234 pour le moteur**, dont 103 nouveaux) ; **485** après les corrections du 8 décembre (`docs/etape-2a-corrections.md`) ; contrôle des données personnelles, types et tests : `npm run verifier` vert.
 - **Un million de situations tirées au hasard** : réussi, avec les nouveaux chemins (prévisions, éléments orphelins, échéances déplacées, listes incomplètes). 20 000 à chaque exécution normale.
 - **Même résultat quelle que soit la durée** : 600 situations (plus de 800 périodes communes comparées). **Appliquer les suggestions** : plus de 30 situations avec éléments orphelins, aucune ne compte deux fois.
 - **30 défauts volontaires détectés** (19 d'avant + 11 nouveaux : reste libre malgré une liste incomplète, résultat « probable » malgré un manque, double comptage non signalé, revenu inventé, prévision sans période ouverte, etc.) : les tests savent échouer.
 - Les 197 tests existants, les anciennes sauvegardes et les protections n'ont pas été touchés. Le moteur reste **pur** et **non branché** sur l'application.
 
-## Décisions à prendre (je recommande l'option indiquée)
+## Décisions D-A1 à D-A7 — **validées par le propriétaire le 8 décembre 2026** (11 h 09 UTC), avec les corrections de `docs/etape-2a-corrections.md`
+
+La colonne « Recommandation » est celle qui a été validée. **D-A4** : le rayon de 45 jours reste le seuil de **suggestion** ; au-delà, une échéance libre est quand même **proposée** (jamais suggérée). **D-A6** : la complétude non datée reste acceptée, une complétude **datée** est maintenant possible. **D-A5** : R8 généralisée validée, à écrire au temps 2C (voir `docs/etape-2-regles-a-venir.md`).
 
 | # | Question | Recommandation |
 |---|---|---|

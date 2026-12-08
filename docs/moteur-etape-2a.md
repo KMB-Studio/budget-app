@@ -55,14 +55,14 @@ resultat.periodes[0].resteLibre; // centimes, ou null = calcul partiel (un monta
 
 ## Les tests (conservés dans le dépôt, critère C5)
 
-`tests/unit/moteur/` : **234 tests** (131 du premier rendu + 103 des quatre vérifications), dont :
+`tests/unit/moteur/` : **288 tests** (131 du premier rendu + 103 des quatre vérifications + 54 des corrections du 8 décembre : `saisies-sans-rattachement.test.ts` (18), `rattachement-incertain.test.ts` (4), `completude-datee.test.ts` (13), foyer dans `previsions.test.ts`, défauts volontaires et propriétés), dont :
 - les scénarios de l'étape 0 pour 2A (S-20 à S-33), les nouveaux (S-200 à S-202, S-210) et les cas particuliers CP-01 à CP-06, CP-16 et CP-18, avec les chiffres des documents ;
 - le **balayage des 961 combinaisons** (jour de période × jour d'échéance, 2027 à 2030) : **46 128 périodes, 46 054 à une échéance, 37 à zéro, 37 à deux, jamais plus de deux** ; 955 combinaisons toujours à une ; les six autres sont celles du document ; **période très longue sans plafond** (47, 84 et 120 jours) ;
 - **20 000 situations tirées au hasard** (graine fixe) à chaque exécution : aucun centime perdu, aucun versement perdu ni doublé, aucune échéance perdue, équation de conservation exacte, aucun inconnu compté zéro, prévisions, éléments orphelins, échéances déplacées et listes incomplètes tirés (un million : `KOMBIEN_CAS_ALEATOIRES=1000000 npm test -- proprietes`, réussi le 8 décembre 2026) ;
 - **vérifications du 8 décembre** : `completude.test.ts` (30), `dates-et-rattachements.test.ts` (20), `previsions.test.ts` (17), `reserves-frequences.test.ts` (22) ; même résultat quelle que soit la durée (600 situations) ; appliquer les suggestions de rattachement ne crée jamais de double comptage ;
 - **ordre de saisie indifférent**, **recalcul identique**, copie JSON identique ;
 - **le profil ne change jamais un calcul** (1 080 combinaisons, S-206) ;
-- **30 défauts volontaires** (échéance oubliée, double comptage, centime perdu, inconnu compté zéro, chevauchement, plafond à deux, jour 31 qui déborde, 2100 bissextile, classement par date réelle, reste libre malgré une liste incomplète, versement orphelin non signalé, revenu inventé en prévision…) **tous détectés** : les tests savent échouer ;
+- **42 défauts volontaires** (échéance oubliée, double comptage, centime perdu, inconnu compté zéro, chevauchement, plafond à deux, jour 31 qui déborde, 2100 bissextile, classement par date réelle, reste libre malgré une liste incomplète, versement orphelin non signalé, revenu inventé en prévision…) **tous détectés** : les tests savent échouer ;
 - les **garde-fous** : moteur pur, sans âge ni profil, non branché sur l'application.
 
 ## Ce qui n'est pas prouvé
@@ -70,4 +70,4 @@ resultat.periodes[0].resteLibre; // centimes, ou null = calcul partiel (un monta
 - Les règles sont celles des documents validés : les tests prouvent que le code les applique, pas qu'elles correspondent à toutes les vies réelles.
 - Aucun écran n'utilise le moteur : rien n'a été essayé sur téléphone ou ordinateur pour ce temps.
 - Les temps 2B et 2C (dépenses, budgets, report, **calcul des réserves**, fiabilité « certain », bilans) ne sont pas programmés.
-- Le rattachement des versements orphelins est **proposé**, jamais fait tout seul : aucun écran ne le présente encore. La complétude n'est pas datée. Un versement sans échéance et une échéance attendue peuvent coexister (l'écran devra proposer le rattachement à la saisie).
+- Le rattachement des versements orphelins est **proposé**, jamais fait tout seul : aucun écran ne le présente encore. La complétude peut être non datée (acceptée provisoirement) ou datée (anciens bilans préservés). Une saisie sans échéance qui ressemble à une échéance libre est **détectée** (K13) et proposée au rapprochement ; les **seuils** (45 jours, 15 %, 40 %, 5 %, 15 jours) sont provisoires. L'écran devra aussi proposer le rattachement à la saisie.

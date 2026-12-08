@@ -87,7 +87,7 @@ describe('moteur — changer la date d\'une règle déjà payée ne compte jamai
       ['v-janvier', cleEcheance('loyer', '2027-01-10')],
     ]);
     expect(versements.find((r) => r.reference === 'v-janvier')?.candidats).toEqual([
-      { cle: cleEcheance('loyer', '2027-01-10'), dateNominale: '2027-01-10', ecartEnJours: 5, ecartDateReelleEnJours: 5 },
+      { cle: cleEcheance('loyer', '2027-01-10'), regleId: 'loyer', dateNominale: '2027-01-10', ecartEnJours: 5, ecartDateReelleEnJours: 5, eloigne: false },
     ]);
     // Février hésite entre deux voisines (le 10 janvier est libre) : la plus proche est suggérée parce qu'elle l'est nettement.
     expect(versements.find((r) => r.reference === 'v-fevrier')?.candidats.map((c) => c.cle)).toEqual([

@@ -305,6 +305,198 @@ describe('moteur — les contrôles détectent les défauts volontaires', () => 
     }
   });
 
+  describe('corrections du 8 décembre (suite) : saisies sans rattachement (K13), rattachement incertain, complétude datée', () => {
+    const salaire = mensuelle('salaire', 'revenu', 'Salaire', E('2 000,00'), 28);
+    const loyer5 = mensuelle('loyer', 'charge', 'Loyer', E('1 100,00'), 5);
+    const prime = regle('prime', 'revenu', 'Prime', E('1 200,00'), { type: 'irreguliere', dates: [{ date: '2027-06-15' }] });
+    const jusquau = '2027-07-31';
+
+    type Situation = { f: FaitsMoteur; resultat: ResultatMoteur };
+
+    function primeDoublee(): Situation {
+      const f = faits({ regles: [salaire, loyer5, prime], rentreesOccasionnelles: [{ id: 'prime-saisie', dateReelle: '2027-06-18', montant: E('1 200,00'), libelle: 'Prime' }] });
+      return { f, resultat: calculerBilans(f, { jusquau }) };
+    }
+
+    function loyerDouble(): Situation {
+      const f = faits({ regles: [salaire, loyer5], versements: [{ id: 'loyer-saisi', echeanceCle: null, dateReelle: '2027-03-06', montant: E('1 100,00'), nature: 'charge', libelle: 'Loyer' }] });
+      return { f, resultat: calculerBilans(f, { jusquau }) };
+    }
+
+    function loyerTrimestriel(): Situation {
+      const base = regle('loyer', 'charge', 'Loyer', E('1 100,00'), { type: 'mensuelle', ancrage: '2020-01-05' });
+      const version = base.versions[0]!;
+      const f = faits({
+        regles: [salaire, { ...base, versions: [version, { ...version, dateEffet: '2027-02-01', frequence: { type: 'trimestrielle', ancrage: '2020-04-05' } }] }],
+        versements: [{ id: 'v-fevrier', echeanceCle: cleEcheance('loyer', '2027-02-05'), dateReelle: '2027-02-05', montant: E('1 100,00') }],
+        statuts: [{ cle: cleEcheance('loyer', '2027-02-05'), complete: true }],
+      });
+      return { f, resultat: calculerBilans(f, { jusquau }) };
+    }
+
+    function chargesRouvertes(): Situation {
+      const f = faits({
+        regles: [salaire, loyer5],
+        completude: {
+          revenus: 'complete',
+          charges: [
+            { etat: 'complete', depuis: '2027-01-01' },
+            { etat: 'a-completer', depuis: '2027-03-10' },
+          ],
+          epargne: 'complete',
+          budgets: 'complete',
+        },
+      });
+      return { f, resultat: calculerBilans(f, { jusquau }) };
+    }
+
+    function confirmeDistinct(): Situation {
+      const { f } = primeDoublee();
+      const confirme: FaitsMoteur = { ...f, elementsDistincts: ['prime-saisie'] };
+      return { f: confirme, resultat: calculerBilans(confirme, { jusquau }) };
+    }
+
+    const periodeDuMois = (r: ResultatMoteur, debut: string): BilanPeriode => {
+      const b = r.periodes.find((p) => p.periode.debut === debut);
+      if (b === undefined) {
+        throw new Error(`période ${debut} absente`);
+      }
+      return b;
+    };
+
+    it('les cinq situations saines ne déclenchent aucun contrôle, et disent ce qu\'elles doivent dire', () => {
+      for (const { f, resultat } of [primeDoublee(), loyerDouble(), loyerTrimestriel(), chargesRouvertes(), confirmeDistinct()]) {
+        expect(verifierInvariants(f, resultat)).toEqual([]);
+      }
+      expect(periodeDuMois(primeDoublee().resultat, '2027-06-01').incoherences.map((i) => i.code)).toEqual(['K13']);
+      expect(periodeDuMois(loyerDouble().resultat, '2027-03-01').incoherences.map((i) => i.code)).toEqual(['K13']);
+      expect(periodeDuMois(loyerTrimestriel().resultat, '2027-02-01').incoherences.map((i) => i.code)).toContain('K12');
+      expect(periodeDuMois(chargesRouvertes().resultat, '2027-02-01').resteLibre).not.toBeNull();
+      expect(periodeDuMois(chargesRouvertes().resultat, '2027-03-01').resteLibre).toBeNull();
+      expect(confirmeDistinct().resultat.rapprochements).toEqual([]);
+    });
+
+    const defauts: { nom: string; situation: () => Situation; fabriquer: (r: ResultatMoteur) => void }[] = [
+      {
+        nom: 'prime prévue puis saisie : le reste libre est présenté comme fiable malgré le risque de double comptage',
+        situation: primeDoublee,
+        fabriquer: (r) => {
+          const b = periodeDuMois(r, '2027-06-01');
+          b.incoherences = [];
+          b.aVerifier = false;
+          b.fiabilite = 'probable';
+          b.resteLibre = b.sousTotalConnu;
+        },
+      },
+      {
+        nom: 'prime prévue puis saisie : l\'incohérence K13 est retirée alors que la proposition de rattachement reste',
+        situation: primeDoublee,
+        fabriquer: (r) => {
+          const b = periodeDuMois(r, '2027-06-01');
+          b.incoherences = b.incoherences.filter((i) => i.code !== 'K13');
+          b.aVerifier = b.incoherences.length > 0;
+        },
+      },
+      {
+        nom: 'prime prévue puis saisie : la proposition de rattachement disparaît alors que K13 reste',
+        situation: primeDoublee,
+        fabriquer: (r) => {
+          r.rapprochements = [];
+        },
+      },
+      {
+        nom: 'charge saisie sans rattachement : K13 oubliée dans la période voisine qui porte l\'échéance attendue',
+        situation: loyerDouble,
+        fabriquer: (r) => {
+          const b = periodeDuMois(r, '2027-04-01');
+          expect(b.incoherences.length).toBeGreaterThan(0); // l'échéance du 5 avril est aussi un candidat
+          b.incoherences = [];
+          b.aVerifier = false;
+          b.resteLibre = b.sousTotalConnu;
+          b.fiabilite = 'probable';
+        },
+      },
+      {
+        nom: 'rattachement incertain éloigné : le reste libre est donné malgré le doute',
+        situation: loyerTrimestriel,
+        fabriquer: (r) => {
+          const b = periodeDuMois(r, '2027-02-01');
+          b.incoherences = [];
+          b.aVerifier = false;
+          b.fiabilite = 'probable';
+          b.resteLibre = b.sousTotalConnu;
+        },
+      },
+      {
+        nom: 'rattachement incertain éloigné : une suggestion est donnée vers une échéance éloignée (le moteur devinerait)',
+        situation: loyerTrimestriel,
+        fabriquer: (r) => {
+          const proposition = r.rapprochements.find((p) => p.candidats.some((c) => c.eloigne));
+          expect(proposition).toBeDefined();
+          proposition!.suggestion = proposition!.candidats.find((c) => c.eloigne)!.cle;
+        },
+      },
+      {
+        nom: 'saisie confirmée « distincte » : elle est quand même proposée au rapprochement',
+        situation: confirmeDistinct,
+        fabriquer: (r) => {
+          const autre = primeDoublee().resultat.rapprochements[0]!;
+          r.rapprochements.push({ ...autre });
+        },
+      },
+      {
+        nom: 'rapprochement d\'une saisie présenté comme une précision (type statut) sans clé introuvable',
+        situation: primeDoublee,
+        fabriquer: (r) => {
+          r.rapprochements[0]!.type = 'statut';
+        },
+      },
+      {
+        nom: 'complétude datée : une période ancienne perd à tort sa fiabilité (liste rouverte plus tard)',
+        situation: chargesRouvertes,
+        fabriquer: (r) => {
+          const b = periodeDuMois(r, '2027-01-01');
+          b.categoriesACompleter = ['charges'];
+          b.completudeUtilisee.charges = 'a-completer';
+          b.calculPartiel = true;
+          b.resteLibre = null;
+          b.fiabilite = 'insuffisant';
+        },
+      },
+      {
+        nom: 'complétude datée : la période rouverte garde un reste libre',
+        situation: chargesRouvertes,
+        fabriquer: (r) => {
+          const b = periodeDuMois(r, '2027-03-01');
+          b.resteLibre = b.sousTotalConnu;
+        },
+      },
+      {
+        nom: 'complétude datée : la période rouverte n\'annonce plus la catégorie à compléter',
+        situation: chargesRouvertes,
+        fabriquer: (r) => {
+          periodeDuMois(r, '2027-03-01').categoriesACompleter = [];
+        },
+      },
+      {
+        nom: 'complétude datée : l\'état utilisé n\'est pas celui de la déclaration en vigueur',
+        situation: chargesRouvertes,
+        fabriquer: (r) => {
+          periodeDuMois(r, '2027-05-01').completudeUtilisee.charges = 'complete';
+        },
+      },
+    ];
+
+    for (const { nom, situation: fabriquerSituation, fabriquer } of defauts) {
+      it(`détecté : ${nom}`, () => {
+        const { f, resultat } = fabriquerSituation();
+        const defectueux = copie(resultat);
+        fabriquer(defectueux);
+        expect(verifierInvariants(f, defectueux), nom).not.toEqual([]);
+      });
+    }
+  });
+
   describe('copies défectueuses de calculs de dates (comparées au moteur)', () => {
     it('détecté : un jour 31 qui déborde sur le mois suivant au lieu de se terminer le dernier jour du mois', () => {
       const debordement = (annee: number, mois: number, jour: number): string => new Date(Date.UTC(annee, mois - 1, jour)).toISOString().slice(0, 10);

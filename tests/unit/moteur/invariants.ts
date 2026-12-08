@@ -8,6 +8,30 @@ import {
   type ResultatMoteur,
 } from '../../../src/engine/index';
 
+
+/**
+ * L'état de complétude d'une catégorie pour une période qui se termine (fin exclue) à la date donnée : écrit ici indépendamment
+ * du moteur. Un état sans date vaut pour toutes les périodes ; avec des déclarations datées, la plus récente dont la date est
+ * strictement avant la fin exclue de la période, la plus prudente en cas d'égalité ; aucune applicable : « à compléter ».
+ */
+const PRUDENCE = ['a-completer', 'je-ne-sais-pas', 'plus-tard', 'prefere-ne-pas-repondre', 'complete'] as const;
+export function etatAttendu(f: FaitsMoteur, categorie: 'revenus' | 'charges' | 'epargne' | 'budgets', finExclue: string): string {
+  const declaration = f.completude?.[categorie];
+  if (declaration === undefined) {
+    return 'a-completer';
+  }
+  if (typeof declaration === 'string') {
+    return declaration;
+  }
+  const applicables = declaration.filter((d) => d.depuis < finExclue);
+  if (applicables.length === 0) {
+    return 'a-completer';
+  }
+  const recente = applicables.map((d) => d.depuis).sort().at(-1)!;
+  const etats = applicables.filter((d) => d.depuis === recente).map((d) => d.etat as string);
+  return PRUDENCE.find((e) => etats.includes(e)) ?? 'a-completer';
+}
+
 export function verifierInvariants(f: FaitsMoteur, resultat: ResultatMoteur): string[] {
   const problemes: string[] = [];
   const periodes = resultat.periodes;
@@ -113,22 +137,36 @@ export function verifierInvariants(f: FaitsMoteur, resultat: ResultatMoteur): st
     }
   }
 
-  // 5 quater. Éléments orphelins : proposés avec au moins un candidat, et la période qui les compte est « à vérifier » (K12).
+  // 5 quater. Éléments à rapprocher : proposés avec au moins un candidat, et la période qui les compte est « à vérifier »
+  // (K12 pour un versement dont l'échéance a disparu, K13 pour une saisie à la main sans rattachement).
+  const ligneDe = (r: { type: string; reference: string }): string => (r.type === 'rentree' ? `rentree:${r.reference}` : `versement:${r.reference}`);
   for (const r of resultat.rapprochements) {
     if (r.candidats.length === 0) {
       problemes.push(`le rapprochement de ${r.reference} n'a aucun candidat`);
     }
-    if (r.type === 'versement') {
-      const bilan = periodes.find((b) => b.lignes.some((l) => l.id === `versement:${r.reference}`));
-      if (bilan !== undefined && !bilan.incoherences.some((k) => k.code === 'K12')) {
+    if (r.suggestion !== null && !r.candidats.some((c) => c.cle === r.suggestion && !c.eloigne)) {
+      problemes.push(`la suggestion de ${r.reference} n'est pas un candidat proche`);
+    }
+    if (r.motif === 'saisie-sans-rattachement') {
+      if (r.type === 'statut' || r.cleIntrouvable !== null || r.regleId !== null) {
+        problemes.push(`le rapprochement de ${r.reference} est une saisie sans rattachement mais ne le dit pas comme tel`);
+      }
+      if ((f.elementsDistincts ?? []).includes(r.reference)) {
+        problemes.push(`${r.reference} est confirmé distinct mais reste proposé au rapprochement`);
+      }
+    }
+    if (r.type !== 'statut') {
+      const code = r.motif === 'saisie-sans-rattachement' ? 'K13' : 'K12';
+      const bilan = periodes.find((b) => b.lignes.some((l) => l.id === ligneDe(r)));
+      if (bilan !== undefined && !bilan.incoherences.some((k) => k.code === code && k.donnees.reference === r.reference)) {
         problemes.push(`le versement orphelin ${r.reference} est compté dans une période qui n'est pas « à vérifier »`);
       }
     }
   }
   for (const bilan of periodes) {
-    for (const k of bilan.incoherences.filter((i) => i.code === 'K12')) {
+    for (const k of bilan.incoherences.filter((i) => i.code === 'K12' || i.code === 'K13')) {
       if (!resultat.rapprochements.some((r) => r.reference === k.donnees.reference)) {
-        problemes.push(`période ${bilan.periode.debut} : K12 sans rapprochement proposé`);
+        problemes.push(`période ${bilan.periode.debut} : ${k.code} sans rapprochement proposé`);
       }
     }
   }
@@ -198,7 +236,13 @@ export function verifierInvariants(f: FaitsMoteur, resultat: ResultatMoteur): st
       problemes.push(`période ${bilan.periode.debut} : calcul partiel incohérent`);
     }
     // R19.3 : une catégorie qui n'est pas déclarée complète est un manque (déclaration absente = « à compléter »).
-    const attenduesIncompletes = (['revenus', 'charges', 'epargne', 'budgets'] as const).filter((c) => (f.completude?.[c] ?? 'a-completer') !== 'complete');
+    // Avec des déclarations datées, celle en vigueur à la fin de la période (écrite ici indépendamment du moteur).
+    const attenduesIncompletes = (['revenus', 'charges', 'epargne', 'budgets'] as const).filter((c) => etatAttendu(f, c, bilan.periode.fin) !== 'complete');
+    for (const c of ['revenus', 'charges', 'epargne', 'budgets'] as const) {
+      if (bilan.completudeUtilisee[c] !== etatAttendu(f, c, bilan.periode.fin)) {
+        problemes.push(`période ${bilan.periode.debut} : la complétude de « ${c} » utilisée n'est pas celle déclarée`);
+      }
+    }
     if (JSON.stringify(bilan.categoriesACompleter) !== JSON.stringify(attenduesIncompletes)) {
       problemes.push(`période ${bilan.periode.debut} : les catégories à compléter ne sont pas celles déclarées`);
     }

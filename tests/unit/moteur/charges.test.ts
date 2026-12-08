@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { calculerBilans } from '../../../src/engine/index';
+import { appliquerRapprochements, calculerBilans } from '../../../src/engine/index';
+import { verifierInvariants } from './invariants';
 import { avecRecus, E, faits, jeuCommun, jourChoisi, mensuelle, periodeDu, recu, regle, restesLibres } from './aides';
 
 // Scénarios de l'étape 0 (S-30 à S-33), S-210 (échéances mensuelles et périodes personnalisées),
@@ -106,14 +107,36 @@ describe('moteur — charges et crédits (R3)', () => {
     expect(fini.resteLibre).toBe(E('422,32'));
   });
 
-  it('CP-16 — un paiement sans échéance prévue devient une ligne « non prévu », comptée UNE fois (318,22 €)', () => {
+  it('CP-16 — un paiement sans échéance prévue devient une ligne « non prévu », comptée UNE fois (318,22 €) une fois confirmé distinct', () => {
     const { regles, budgets } = jeuCommun();
     const edfTerminee = regles.map((r) => (r.id === 'edf' ? { ...r, derniereEcheance: '2027-02-12' } : r));
     const nonPrevu = {
       ...faits({ regles: edfTerminee }),
       versements: [{ id: 'derniere-facture', echeanceCle: null, dateReelle: '2027-03-12', montant: E('94,10'), nature: 'charge' as const, libelle: 'EDF (dernière facture)' }],
     };
-    const mars = periodeDu(calculerBilans(nonPrevu, { jusquau: '2027-03-31', budgetsReserves: budgets }), '2027-03-01');
+    // Depuis le 8 décembre 2026 (K13) : l'échéance EDF du 12 février est restée sans versement, à 28 jours et à 4,10 € de ce
+    // paiement. Le moteur ne peut pas savoir si c'est « la facture de février payée en retard » : il le demande, sans reste libre trompeur.
+    const doute = calculerBilans(nonPrevu, { jusquau: '2027-03-31', budgetsReserves: budgets });
+    expect(verifierInvariants(nonPrevu, doute)).toEqual([]);
+    expect(periodeDu(doute, '2027-03-01').resteLibre).toBeNull();
+    expect(periodeDu(doute, '2027-03-01').incoherences.map((i) => i.code)).toEqual(['K13']);
+    expect(periodeDu(doute, '2027-02-01').incoherences.map((i) => i.code)).toEqual(['K13']);
+    expect(doute.rapprochements).toHaveLength(1);
+    const proposition = doute.rapprochements[0]!;
+    expect(proposition).toMatchObject({ type: 'versement', motif: 'saisie-sans-rattachement', reference: 'derniere-facture', suggestion: null });
+    // Aucune devinette : plusieurs échéances de charges ont un montant voisin (EDF, mutuelle, assurance auto), donc aucune suggestion.
+    expect(proposition.candidats.map((c) => c.cle)).toEqual([
+      'mutuelle@2027-03-10',
+      'assurance-auto@2027-03-15',
+      'assurance-auto@2027-02-15',
+      'edf@2027-02-12',
+      'mutuelle@2027-04-10',
+    ]);
+    expect(proposition.candidats.find((c) => c.cle === 'edf@2027-02-12')?.ecartEnJours).toBe(28);
+
+    // L'utilisateur confirme que c'est bien une dernière facture distincte : la ligne « non prévu » est comptée une seule fois.
+    const confirme = appliquerRapprochements(nonPrevu, [{ type: 'versement', reference: 'derniere-facture', cle: null }]);
+    const mars = periodeDu(calculerBilans(confirme, { jusquau: '2027-03-31', budgetsReserves: budgets }), '2027-03-01');
     expect(mars.resteLibre).toBe(E('318,22'));
     const ligne = mars.lignes.find((l) => l.origine === 'non-prevue');
     expect(ligne).toMatchObject({ libelle: 'EDF (dernière facture)', etat: 'recu-paye', montantCompte: E('94,10'), nature: 'charge' });

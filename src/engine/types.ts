@@ -145,7 +145,20 @@ export type EtatCompletude = 'complete' | 'a-completer' | 'je-ne-sais-pas' | 'pr
  * qu'une liste est finie. « Charges » comprend les crédits ; « épargne » est l'épargne prévue ; « budgets » est fourni
  * par l'appelant jusqu'au temps 2B.
  */
-export type CompletudeFaits = Partial<Record<CategorieFaits, EtatCompletude>>;
+export type CompletudeFaits = Partial<Record<CategorieFaits, EtatCompletude | readonly DeclarationCompletude[]>>;
+
+/**
+ * Une déclaration DATÉE : « à partir de ce jour, cette catégorie est dans cet état ». Facultatif : une déclaration sans date
+ * (un simple état) vaut pour TOUTES les périodes (décision D-A6, acceptée provisoirement). Avec des déclarations datées,
+ * une période garde l'état en vigueur à sa FIN : rouvrir une liste aujourd'hui (« j'ai oublié une assurance ») ne rend pas
+ * « partiels » les bilans des périodes déjà terminées, et déclarer « c'est tout » aujourd'hui ne rend pas « fiables »
+ * des bilans plus anciens. Sans déclaration applicable : « à compléter » (jamais supposé complet).
+ */
+export interface DeclarationCompletude {
+  etat: EtatCompletude;
+  /** Premier jour où cet état s'applique. Une période l'utilise si sa fin (exclue) est APRÈS ce jour. */
+  depuis: DateCivile;
+}
 
 export interface FaitsMoteur {
   /** Rien n'est préparé ni inventé avant cette date. */
@@ -157,6 +170,12 @@ export interface FaitsMoteur {
   statuts?: StatutEcheance[];
   versements?: Versement[];
   rentreesOccasionnelles?: RentreeOccasionnelle[];
+  /**
+   * Identifiants de versements ou de rentrées occasionnelles que l'utilisateur a CONFIRMÉS comme distincts de toute échéance
+   * attendue (« ce n'est pas la même prime »). Le moteur ne les soupçonne plus de doubler une échéance (K13). Un choix de
+   * l'utilisateur, jamais déduit par le moteur.
+   */
+  elementsDistincts?: string[];
 }
 
 export interface OptionsCalcul {
@@ -249,6 +268,7 @@ export interface Anomalie {
     | 'rattachement-impossible'
     | 'statut-sans-echeance'
     | 'versement-a-rapprocher'
+    | 'saisie-a-rapprocher'
     | 'echeance-hors-periodes';
   message: string;
   versementId?: string;
@@ -269,7 +289,7 @@ export interface ZeroConnu {
   motif: 'mois-non-concerne';
 }
 
-export type CodeIncoherence = 'K1' | 'K4' | 'K10' | 'K12';
+export type CodeIncoherence = 'K1' | 'K4' | 'K10' | 'K12' | 'K13';
 
 /**
  * Une incohérence trouvée à CHAQUE calcul (R19.8). Une période qui en porte une est « à vérifier » : le moteur ne donne
@@ -277,8 +297,11 @@ export type CodeIncoherence = 'K1' | 'K4' | 'K10' | 'K12';
  *  - K1 : les totaux ne sont pas la somme des lignes (équation de conservation fausse) ;
  *  - K4 : deux périodes se chevauchent ou laissent un trou ;
  *  - K10 : une règle dont la dernière échéance précède le début ;
- *  - K12 *(proposée, à valider)* : un versement ou une précision rattaché à une échéance qui n'existe plus, alors qu'une
- *    échéance voisine de la même règle reste à payer (risque de double comptage après un changement de date).
+ *  - K12 *(validée le 8 décembre 2026)* : un versement ou une précision rattaché à une échéance qui n'existe plus, alors
+ *    qu'une échéance de la même règle reste à payer, même éloignée (risque de double comptage après un changement de date) ;
+ *  - K13 *(demandée le 8 décembre 2026)* : un versement sans échéance ou une rentrée occasionnelle (prime, 13ᵉ mois…) saisis
+ *    à la main alors qu'une échéance attendue de même nature, de date et de montant voisins reste libre (risque de double
+ *    comptage). L'utilisateur lève le doute en rattachant ou en confirmant que la saisie est distincte.
  */
 export interface Incoherence {
   code: CodeIncoherence;
@@ -288,31 +311,43 @@ export interface Incoherence {
 
 export type FiabiliteBilan = 'insuffisant' | 'probable';
 
-/** Une échéance voisine à laquelle un versement ou une précision orphelins pourraient être rattachés. */
+/** Une échéance à laquelle un élément (versement, précision, rentrée) pourrait être rattaché. */
 export interface CandidatRapprochement {
   cle: string;
+  /** La règle de l'échéance candidate. */
+  regleId: string;
   dateNominale: DateCivile;
-  /** Écart avec la date de l'échéance disparue. */
+  /** Écart avec la date de l'échéance disparue (orphelin) ou avec la date réelle de la saisie (saisie sans rattachement). */
   ecartEnJours: number;
-  /** Versement : écart avec la date réelle la plus proche du versement ; `null` pour une précision. */
+  /** Versement : écart avec la date réelle la plus proche du versement ; `null` pour une précision et pour une saisie sans rattachement. */
   ecartDateReelleEnJours: number | null;
+  /**
+   * Au-delà du rayon habituel (45 jours, ou la moitié de l'écart entre deux échéances de la règle) : le moteur le PROPOSE
+   * quand même, parce qu'une échéance restée libre fait courir le risque d'un double comptage, mais il ne le suggère jamais.
+   */
+  eloigne: boolean;
 }
 
 /**
- * Un élément (versement ou précision) rattaché à une échéance qui n'existe plus. Le moteur PROPOSE, il ne rattache
- * jamais tout seul : l'utilisateur choisit (`appliquerRapprochements`) ou détache le versement (« non prévu »).
+ * Un élément qui risque de doubler une échéance, et que le moteur PROPOSE de rattacher. Il ne rattache jamais tout seul.
+ *  - `echeance-disparue` : un versement ou une précision rattaché à une échéance qui n'existe plus (changement de date) ;
+ *  - `saisie-sans-rattachement` : un versement sans échéance (charge payée, revenu reçu) ou une rentrée occasionnelle (prime,
+ *    13ᵉ mois…) saisis à la main alors qu'une échéance attendue de même nature, de date et de montant voisins, reste libre.
  */
 export interface Rapprochement {
-  type: 'versement' | 'statut';
-  /** Identifiant du versement, ou clé de la précision. */
+  type: 'versement' | 'statut' | 'rentree';
+  motif: 'echeance-disparue' | 'saisie-sans-rattachement';
+  /** Identifiant du versement ou de la rentrée, ou clé de la précision. */
   reference: string;
-  cleIntrouvable: string;
-  regleId: string;
+  /** Clé de l'échéance disparue ; `null` pour une saisie sans rattachement (aucune clé n'a été donnée). */
+  cleIntrouvable: string | null;
+  /** La règle de l'élément orphelin ; `null` pour une saisie sans rattachement (les candidats peuvent venir de plusieurs règles). */
+  regleId: string | null;
   /** Du plus proche au plus éloigné. */
   candidats: CandidatRapprochement[];
   /**
-   * Seulement s'il n'y a AUCUNE hésitation : un seul candidat, ou un candidat nettement plus proche de l'ancienne date
-   * ET (pour un versement) de la date réelle. Sinon `null` : c'est à l'utilisateur de choisir.
+   * Seulement s'il n'y a AUCUNE hésitation : un seul candidat proche, ou (échéance disparue) un candidat nettement plus proche
+   * de l'ancienne date ET de la date réelle. Sinon `null` : c'est à l'utilisateur de choisir.
    */
   suggestion: string | null;
 }
@@ -340,6 +375,11 @@ export interface BilanPeriode {
   manques: ManqueLigne[];
   /** Catégories (revenus, charges, épargne, budgets) qui ne sont pas déclarées « complètes » : chacune est un manque (R19.3). */
   categoriesACompleter: CategorieFaits[];
+  /**
+   * L'état de chacune des quatre catégories TEL QU'IL A SERVI à ce calcul (par défaut « à compléter »). Un appelant qui fige
+   * un bilan (étape 4) le conserve avec lui : il sait ainsi avec quelle fiabilité ce bilan a été produit.
+   */
+  completudeUtilisee: Record<CategorieFaits, EtatCompletude>;
   /** Incohérences trouvées dans cette période : si elle en a, elle est « à vérifier » (aucun reste libre). */
   incoherences: Incoherence[];
   aVerifier: boolean;

@@ -156,7 +156,7 @@ describe('moteur — une liste incomplète ne donne jamais un reste libre (R19.3
     expect(() => calculerBilans(mauvaiseCategorie, options)).toThrow(ErreurMoteur);
   });
 
-  it('la complétude n\'est pas datée : elle vaut pour toutes les périodes (documenté dans docs/etape-2a-verifications.md)', () => {
+  it('la complétude donnée SANS date vaut pour toutes les périodes (accepté provisoirement ; voir aussi completude-datee.test.ts)', () => {
     const { regles } = jeuCommun();
     const f = faits({ regles, completude: { ...toutesCompletes(), epargne: 'plus-tard' } });
     const resultat = calculerBilans(f, { jusquau: '2027-06-30', budgetsReserves: E('910,00') });

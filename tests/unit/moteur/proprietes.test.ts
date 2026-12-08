@@ -15,6 +15,7 @@ import {
   type ResultatMoteur,
   type CompletudeFaits,
   type EtatCompletude,
+  type RentreeOccasionnelle,
   type StatutEcheance,
   type Versement,
   toutesCompletes,
@@ -230,7 +231,7 @@ function tirage(graine: number): Tirage {
       nature: choix(natures),
     });
   }
-  const rentrees = Array.from({ length: entier(0, 3) }, (_, k) => ({
+  const rentrees: RentreeOccasionnelle[] = Array.from({ length: entier(0, 3) }, (_, k) => ({
     id: `o${k}`,
     dateReelle: ajouterJours(debutSuivi, entier(-20, 450)),
     montant: entier(1, 90_000),
@@ -259,8 +260,68 @@ function tirage(graine: number): Tirage {
     }
   }
 
+  // Ajouts du 8 décembre 2026 (tirés APRÈS tous les autres : les anciennes graines gardent leurs anciennes situations).
+  // (a) Des saisies à la main qui RESSEMBLENT à une échéance attendue (prime prévue puis saisie, charge payée sans rattachement).
+  const saisiesSimilaires: string[] = [];
+  if (peut(0.4)) {
+    for (let k = entier(1, 2); k > 0; k -= 1) {
+      const modeles = regles.filter((r) => r.informative !== true);
+      if (modeles.length === 0) {
+        break;
+      }
+      const modele = choix(modeles);
+      const echeances = genererEcheances(modele, ajouterJours(debutSuivi, -10), ajouterJours(jusquau, 30));
+      if (echeances.length === 0) {
+        continue;
+      }
+      const echeance = choix(echeances);
+      const base = modele.versions[0]?.montant ?? entier(1, 100_000);
+      const montant = Math.max(1, peut(0.3) ? entier(1, 300_000) : Math.round((base * (88 + entier(0, 24))) / 100));
+      const date = ajouterJours(echeance.dateNominale, entier(-12, 25));
+      compteur += 1;
+      const id = `s${compteur}`;
+      saisiesSimilaires.push(id);
+      if (modele.nature === 'revenu' && peut(0.6)) {
+        rentrees.push({ id, dateReelle: date, montant, libelle: `Saisie ${id}`, ...(peut(0.2) ? { personne: 'Alice' } : {}) });
+      } else {
+        versements.push({ id, echeanceCle: null, dateReelle: date, montant, nature: modele.nature, libelle: `Saisie ${id}`, ...(peut(0.2) ? { personne: 'Alice' } : {}) });
+      }
+    }
+  }
+  // (b) L'utilisateur confirme parfois que certaines saisies sont distinctes de toute échéance attendue.
+  const elementsDistincts: string[] = [];
+  if (peut(0.2)) {
+    const sansRattachement = [...versements.filter((v) => v.echeanceCle === null).map((v) => v.id), ...rentrees.map((r) => r.id)];
+    for (const id of sansRattachement) {
+      if (peut(0.5)) {
+        elementsDistincts.push(id);
+      }
+    }
+  }
+  // (c) Des déclarations de complétude datées (une ou plusieurs par catégorie, dates quelconques, même jour possible).
+  const completudeDatee: CompletudeFaits = { ...completude };
+  if (peut(0.3)) {
+    for (const categorie of ['revenus', 'charges', 'epargne', 'budgets'] as const) {
+      if (peut(0.6)) {
+        completudeDatee[categorie] = Array.from({ length: entier(1, 3) }, () => ({
+          etat: peut(0.6) ? ('complete' as const) : choix(['a-completer', 'je-ne-sais-pas', 'prefere-ne-pas-repondre', 'plus-tard'] as const),
+          depuis: ajouterJours(debutSuivi, entier(-30, 300)),
+        }));
+      }
+    }
+  }
+
   return {
-    f: { debutSuivi, reglagesPeriode, regles, completude, statuts: [...statuts.values()], versements, rentreesOccasionnelles: rentrees },
+    f: {
+      debutSuivi,
+      reglagesPeriode,
+      regles,
+      completude: completudeDatee,
+      statuts: [...statuts.values()],
+      versements,
+      rentreesOccasionnelles: rentrees,
+      ...(elementsDistincts.length > 0 ? { elementsDistincts } : {}),
+    },
     options: {
       jusquau,
       aujourdhui: ajouterJours(debutSuivi, entier(30, 300)),
@@ -277,6 +338,18 @@ function melanger<T>(liste: readonly T[], hasard: () => number): T[] {
     [copie[i], copie[j]] = [copie[j]!, copie[i]!];
   }
   return copie;
+}
+
+/** Mélange l'ordre des déclarations datées de chaque catégorie (le résultat n'en dépend jamais). */
+function melangerCompletude(completude: CompletudeFaits | undefined, hasard: () => number): CompletudeFaits {
+  const resultat: CompletudeFaits = {};
+  for (const categorie of ['revenus', 'charges', 'epargne', 'budgets'] as const) {
+    const declaration = completude?.[categorie];
+    if (declaration !== undefined) {
+      resultat[categorie] = typeof declaration === 'string' ? declaration : melanger(declaration, hasard);
+    }
+  }
+  return resultat;
 }
 
 function calculerOuNull(t: Tirage): ResultatMoteur | null {
@@ -303,6 +376,8 @@ describe(`moteur — ${NOMBRE.toLocaleString('fr-FR')} situations tirées au has
     let avecOrphelins = 0;
     let lignesDeplacees = 0;
     let categoriesIncompletes = 0;
+    let saisiesARapprocher = 0;
+    let completudesDatees = 0;
     for (let graine = 1; graine <= NOMBRE; graine += 1) {
       const t = tirage(graine);
       const resultat = calculerOuNull(t);
@@ -317,6 +392,8 @@ describe(`moteur — ${NOMBRE.toLocaleString('fr-FR')} situations tirées au has
       avecOrphelins += resultat.rapprochements.length;
       lignesDeplacees += resultat.periodes.flatMap((p) => p.lignes).filter((l) => l.dateNominaleInitiale !== null).length;
       categoriesIncompletes += resultat.periodes.filter((p) => p.categoriesACompleter.length > 0).length;
+      saisiesARapprocher += resultat.rapprochements.filter((r) => r.motif === 'saisie-sans-rattachement').length;
+      completudesDatees += Object.values(t.f.completude ?? {}).some((c) => typeof c !== 'string') ? 1 : 0;
     }
     // Le tirage doit réellement exercer les cas : des calculs complets, des calculs partiels, des refus rares.
     expect(calculees).toBeGreaterThan(NOMBRE * 0.9);
@@ -327,6 +404,9 @@ describe(`moteur — ${NOMBRE.toLocaleString('fr-FR')} situations tirées au has
     expect(avecOrphelins).toBeGreaterThan(NOMBRE / 200);
     expect(lignesDeplacees).toBeGreaterThan(NOMBRE / 200);
     expect(categoriesIncompletes).toBeGreaterThan(NOMBRE / 30);
+    // Les corrections du 8 décembre : saisies à la main à rapprocher (K13) et complétudes datées sont réellement tirées.
+    expect(saisiesARapprocher).toBeGreaterThan(NOMBRE / 100);
+    expect(completudesDatees).toBeGreaterThan(NOMBRE / 10);
   });
 
   it('l\'ordre de saisie est indifférent : mélanger règles, versements, précisions et réglages donne exactement le même résultat', () => {
@@ -346,6 +426,8 @@ describe(`moteur — ${NOMBRE.toLocaleString('fr-FR')} situations tirées au has
           statuts: melanger(t.f.statuts ?? [], hasard),
           versements: melanger(t.f.versements ?? [], hasard),
           rentreesOccasionnelles: melanger(t.f.rentreesOccasionnelles ?? [], hasard),
+          ...(t.f.elementsDistincts !== undefined ? { elementsDistincts: melanger(t.f.elementsDistincts, hasard) } : {}),
+          completude: melangerCompletude(t.f.completude, hasard),
         },
       };
       expect(calculerOuNull(melange), `graine ${graine}`).toEqual(reference);
@@ -463,6 +545,36 @@ describe('moteur — appliquer les suggestions de rattachement ne crée jamais d
       const encore = new Set(apres.rapprochements.map((r) => `${r.type}:${r.reference}`));
       for (const c of choix) {
         expect(encore.has(`${c.type}:${c.reference}`), `graine ${graine} ${c.reference}`).toBe(false);
+      }
+      essais += 1;
+    }
+    expect(essais).toBeGreaterThan(30);
+  });
+});
+
+describe('moteur — confirmer qu\'une saisie est distincte ne crée jamais de double comptage caché', () => {
+  it('toutes les saisies à rapprocher confirmées « distinctes » : plus aucune proposition de ce type, les contrôles restent vrais, rien n\'est perdu', () => {
+    let essais = 0;
+    for (let graine = 1; graine <= 4000; graine += 1) {
+      const t = tirage(graine);
+      const avant = calculerOuNull(t);
+      const saisies = avant?.rapprochements.filter((r) => r.motif === 'saisie-sans-rattachement') ?? [];
+      if (avant === null || saisies.length === 0) {
+        continue;
+      }
+      const confirmes = appliquerRapprochements(t.f, saisies.map((r) => ({ type: r.type, reference: r.reference, cle: null })));
+      const apres = calculerOuNull({ f: confirmes, options: t.options });
+      if (apres === null) {
+        continue;
+      }
+      expect(verifierInvariants(confirmes, apres), `graine ${graine}`).toEqual([]);
+      expect(apres.rapprochements.filter((r) => r.motif === 'saisie-sans-rattachement'), `graine ${graine}`).toEqual([]);
+      expect(apres.periodes.flatMap((p) => p.incoherences).filter((i) => i.code === 'K13'), `graine ${graine}`).toEqual([]);
+      // La confirmation ne change aucun montant : seulement le doute (mêmes lignes, mêmes totaux).
+      for (const bilan of avant.periodes) {
+        const autre = apres.periodes.find((p) => p.periode.debut === bilan.periode.debut);
+        expect(autre?.revenus, `graine ${graine} ${bilan.periode.debut}`).toBe(bilan.revenus);
+        expect(autre?.charges, `graine ${graine} ${bilan.periode.debut}`).toBe(bilan.charges);
       }
       essais += 1;
     }
