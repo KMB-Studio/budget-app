@@ -22,7 +22,7 @@
 
 import { calculerBilansAvecExtension, type ContexteExtension, type ExtensionCalcul, type SaisieDepense } from './calcul.ts';
 import { ajouterJours, comparerDates, estDateValide, libelleDate, type DateCivile } from './dates.ts';
-import { fusionnerMorceaux, libelleEuros, prelever, sommeMorceaux, type Morceau } from './deplacements.ts';
+import { fusionnerMorceaux, libelleEuros, ordreQuiCouvreLeMieux, prelever, sommeMorceaux, type EtatDeBudget, type Morceau } from './deplacements.ts';
 import { lireCleEcheance } from './echeances.ts';
 import { ErreurMoteur, verifierCentimes } from './erreurs.ts';
 import { indexPeriodeContenant } from './periodes.ts';
@@ -884,12 +884,24 @@ function construireModele(
         suivi.dette += prelevement.manque;
         suivi.depense += montant;
       }
-      // 2. Puis les déplacements du jour, dans l'ordre qui les couvre le mieux : l'heure est inconnue, K17 ne signale que ce qu'AUCUN
+      // 2. Puis les déplacements du jour, dans l'ordre qui les couvre le mieux (tous les ordres sont essayés) : l'heure est inconnue, K17 ne signale que ce qu'AUCUN
       //    ordre ne couvrirait. À égalité, l'ordre des identifiants (le résultat ne dépend jamais de l'ordre de saisie).
-      const restants = (deplacementsParPeriode[index] ?? []).filter((d) => d.date === jour).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      while (restants.length > 0) {
-        const couvrable = restants.findIndex((d) => d.de.genre !== 'budget' || sommeMorceaux(suiviDe(d.de.budgetId).morceaux) >= d.montant);
-        const [prochain] = restants.splice(couvrable < 0 ? 0 : couvrable, 1);
+      const duJour = (deplacementsParPeriode[index] ?? []).filter((d) => d.date === jour);
+      const etats = new Map<string, EtatDeBudget>();
+      for (const d of duJour) {
+        for (const extremite of [d.de, d.vers]) {
+          if (extremite.genre === 'budget' && !etats.has(extremite.budgetId)) {
+            const suivi = suiviDe(extremite.budgetId);
+            etats.set(extremite.budgetId, { solde: sommeMorceaux(suivi.morceaux), dette: suivi.dette });
+          }
+        }
+      }
+      const ordre = ordreQuiCouvreLeMieux(
+        duJour.map((d) => ({ id: d.id, montant: d.montant, depuis: d.de.genre === 'budget' ? d.de.budgetId : null, vers: d.vers.genre === 'budget' ? d.vers.budgetId : null })),
+        etats,
+      );
+      for (const id of ordre) {
+        const prochain = duJour.find((d) => d.id === id);
         if (prochain !== undefined) {
           appliquer(prochain);
         }
