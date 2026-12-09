@@ -14,6 +14,9 @@ export {
   SEUIL_PERIODE_LONGUE,
 } from './periodes.ts';
 export type { EcheancePrincipaleAttendue, EntreePeriodes } from './periodes.ts';
-export { appliquerRapprochements, calculerBilans, proposerRapprochements, toutesCompletes } from './calcul.ts';
-export type { ChoixRapprochement } from './calcul.ts';
+export { appliquerRapprochements, calculerBilans, calculerBilansAvecExtension, proposerRapprochements, toutesCompletes } from './calcul.ts';
+export type { ChoixRapprochement, ContexteExtension, ExtensionCalcul, SaisieDepense } from './calcul.ts';
 export type * from './types.ts';
+export { appliquerChoixDepenses, calculerBilansAvecBudgets, comparerBudgets, incoherencesDe } from './budgets.ts';
+export { NATURES_DES_MONTANTS } from './budgets-types.ts';
+export type * from './budgets-types.ts';
