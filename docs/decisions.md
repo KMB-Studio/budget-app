@@ -255,6 +255,8 @@ Avant de clôturer le lot, le propriétaire a demandé cinq vérifications (dév
 
 **Limites qui restent** : écart **R5.9.1 (45 jours) / S-217 (d) (366 jours)** toujours à trancher (le code suit S-217 d) ; K14 et K18 ne voient rien au-delà de 15 % / 40 % d'écart de montant ; une charge sans catégorie dont l'échéance est **déjà payée** ne bloque rien (plus de double comptage possible) ; les trois points de vigilance restent obligatoires.
 
+**Décision du propriétaire du 9 décembre 2026 (14 h 59 UTC)** : il trouve les résultats satisfaisants et se déclare **favorable à K18**, **à deux conditions** : (1) l'utilisateur résout facilement l'anomalie, **sans que la saisie de ses dépenses soit bloquée** et **sans alertes répétitives** ; (2) la **période provisoire** avant la première paie est **clairement identifiable** et **jamais présentée comme un cycle complet**. Le moteur les respecte et c'est testé : toutes les dépenses restent acceptées et comptées (seul le reste libre de la période est retenu) ; **une seule alerte par charge** (`chargesSansCategorie`, une entrée par charge avec ses périodes ; une anomalie ; une incohérence K18 par charge et par période, même dans une période longue qui contient deux échéances) ; **un geste suffit** : indiquer la catégorie de la charge (« autre » est une catégorie) lève l'alerte dans toutes les périodes ; `periodeProvisoire` à chaque calcul. Le reste est une **exigence d'écran de l'étape 3** (cahier V1.16, section 3 duodecies.3) : jamais d'erreur à l'enregistrement d'une dépense, un seul message par charge avec un bouton « Indiquer la catégorie », aucune charge créée sans catégorie, libellé « Période provisoire, en attendant votre première paie ».
+
 ## Choix techniques de l'étape 1
 
 | Sujet | Choix | Raison |

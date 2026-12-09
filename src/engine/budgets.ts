@@ -25,6 +25,7 @@ import {
   type ChoixDepense,
   type ConfirmationDepenses,
   type Depense,
+  type ChargeSansCategorie,
   type DepenseHorsPeriodes,
   type DepensePeriode,
   type EtatDepenses,
@@ -800,9 +801,25 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
             };
           });
   const { propositions, achoisir } = chercherTickets(faitsBudgets, tickets, depenses);
+  // K18 : UNE entrée par charge sans catégorie, avec les périodes qu'elle rend « à vérifier » (un seul geste la lève partout).
+  const parCharge = new Map<string, ChargeSansCategorie>();
+  for (const bilan of periodes) {
+    for (const k of bilan.incoherences) {
+      const regleId = k.code === 'K18' ? k.donnees['regleId'] : undefined;
+      if (typeof regleId === 'string') {
+        const existante = parCharge.get(regleId);
+        if (existante === undefined) {
+          parCharge.set(regleId, { regleId, libelle: faits.regles.find((r) => r.id === regleId)?.libelle ?? regleId, periodes: [bilan.periode.debut] });
+        } else {
+          existante.periodes.push(bilan.periode.debut);
+        }
+      }
+    }
+  }
   return {
     ...resultat,
     periodes,
+    chargesSansCategorie: [...parCharge.values()].sort((a, b) => (a.regleId < b.regleId ? -1 : a.regleId > b.regleId ? 1 : 0)),
     rapprochementsDepenses: garde.rapprochementsDepenses,
     depensesHorsPeriodes: horsPeriodes,
     totalDepensesHorsPeriodes: horsPeriodes.reduce((total, d) => total + d.montant, 0),

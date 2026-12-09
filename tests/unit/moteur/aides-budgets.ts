@@ -189,6 +189,34 @@ export function verifierInvariantsBudgets(f: FaitsMoteur, b: FaitsBudgets, resul
     }
   }
 
+  // Une seule alerte par charge sans catégorie : au plus un K18 par charge et par période, et « chargesSansCategorie » (une entrée par
+  // charge) dit exactement les mêmes périodes que les incohérences K18.
+  const attendu = new Map<string, string[]>();
+  for (const bilan of periodes) {
+    const vus = new Set<string>();
+    for (const k of bilan.incoherences) {
+      if (k.code !== 'K18') {
+        continue;
+      }
+      const regleId = String(k.donnees['regleId']);
+      if (vus.has(regleId)) {
+        problemes.push(`période ${bilan.periode.debut} : plusieurs alertes K18 pour la même charge (${regleId})`);
+      }
+      vus.add(regleId);
+      attendu.set(regleId, [...(attendu.get(regleId) ?? []), bilan.periode.debut]);
+    }
+  }
+  const dites = new Map(resultat.chargesSansCategorie.map((c) => [c.regleId, c.periodes] as const));
+  if (dites.size !== resultat.chargesSansCategorie.length) {
+    problemes.push('« chargesSansCategorie » contient deux fois la même charge');
+  }
+  if (JSON.stringify([...attendu.entries()].sort()) !== JSON.stringify([...dites.entries()].sort())) {
+    problemes.push('« chargesSansCategorie » ne dit pas les mêmes périodes que les incohérences K18');
+  }
+  if (resultat.anomalies.filter((a) => a.code === 'charge-sans-categorie').length !== attendu.size) {
+    problemes.push('il doit y avoir exactement une anomalie « charge sans catégorie » par charge');
+  }
+
   // Les budgets, période après période.
   const restantPrecedent = new Map<string, number>();
   for (const bilan of periodes) {

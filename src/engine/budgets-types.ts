@@ -229,8 +229,21 @@ export interface TicketACommenter {
   dateTicket: DateCivile;
 }
 
+/**
+ * Une charge ou un crédit SANS catégorie dont l'échéance libre tombe dans une période où une dépense est comptée (K18). UNE entrée par
+ * charge, quel que soit le nombre de périodes : un seul geste la lève partout, indiquer sa catégorie.
+ */
+export interface ChargeSansCategorie {
+  regleId: string;
+  libelle: string;
+  /** Début des périodes rendues « à vérifier » par cette charge. */
+  periodes: DateCivile[];
+}
+
 export interface ResultatBudgets extends Omit<ResultatMoteur, 'periodes'> {
   periodes: BilanPeriodeBudgets[];
+  /** Les charges sans catégorie qui empêchent de vérifier un double comptage (K18), une entrée par charge. */
+  chargesSansCategorie: ChargeSansCategorie[];
   /** Les dépenses (ou parts) proposées au rapprochement avec une charge attendue (K14). Le moteur ne rattache jamais seul. */
   rapprochementsDepenses: RapprochementDepense[];
   depensesHorsPeriodes: DepenseHorsPeriodes[];

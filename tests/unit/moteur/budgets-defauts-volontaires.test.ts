@@ -135,4 +135,19 @@ describe('2B-1 — les contrôles détectent les défauts volontaires', () => {
     marsFautif.resteLibre = E('228,22');
     expect(verifierInvariantsBudgets(f, b, fautif).join(' ')).toMatch(/double comptage invisible/);
   });
+
+  it('détecté : plusieurs alertes pour la même charge sans catégorie, ou une liste « chargesSansCategorie » qui ne dit pas les mêmes périodes', () => {
+    const f = { ...faitsJeuDeDepart(), regles: faitsJeuDeDepart().regles.map((r) => (r.id === 'loyer' ? { ...r, categorie: null } : r)) };
+    const b: FaitsBudgets = { budgets: budgetsJeuDeDepart(), depenses: [depense('d', '2027-03-14', E('30,00'), 'courses')] };
+    const sain = calculerB(f, b);
+    expect(verifierInvariantsBudgets(f, b, sain)).toEqual([]);
+    expect(sain.chargesSansCategorie).toHaveLength(1);
+    const double = copie(sain);
+    const mars = double.periodes.find((p) => p.periode.debut === '2027-03-01')!;
+    mars.incoherences.push({ ...mars.incoherences.find((k) => k.code === 'K18')! });
+    expect(verifierInvariantsBudgets(f, b, double).join(' ')).toMatch(/plusieurs alertes K18/);
+    const liste = copie(sain);
+    liste.chargesSansCategorie = [];
+    expect(verifierInvariantsBudgets(f, b, liste).join(' ')).toMatch(/ne dit pas les mêmes périodes/);
+  });
 });

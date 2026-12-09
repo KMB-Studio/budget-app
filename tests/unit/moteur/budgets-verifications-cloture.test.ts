@@ -305,3 +305,95 @@ describe('2B-1 — C. les déficits et les restes libres négatifs', () => {
     sain(f, b, r);
   });
 });
+
+describe('2B-1 — conditions du propriétaire du 9 décembre 2026 : K18 sans blocage de la saisie, une seule alerte par charge, un geste pour la lever', () => {
+  const regles = reglesJeuDeDepart();
+  const sansCategorie = (id: string): RegleRecurrente[] => regles.map((r) => (r.id === id ? { ...r, categorie: null } : r));
+  const TROIS_MOIS = { jusquau: '2027-03-31', aujourdhui: '2027-03-31' };
+  const depenses = [depense('j', '2027-01-09', E('64,20'), 'courses'), depense('f', '2027-02-09', E('72,00'), 'courses'), depense('m', '2027-03-09', E('51,10'), 'courses')];
+
+  it('la saisie n\'est JAMAIS bloquée : avec une charge sans catégorie, toutes les dépenses sont acceptées, comptées une fois, et on peut continuer à les rattacher ou à les confirmer distinctes', () => {
+    const f = faits({ regles: sansCategorie('loyer') });
+    const b: FaitsBudgets = { budgets: budgetsJeuDeDepart(), depenses };
+    const r = calculerB(f, b, TROIS_MOIS);
+    // Les trois dépenses sont là, au centime, dans leurs budgets ; seul le reste libre est retenu (null).
+    expect(ligneDe(r, '2027-01-01', 'courses').depense).toBe(E('64,20'));
+    expect(ligneDe(r, '2027-02-01', 'courses').depense).toBe(E('72,00'));
+    expect(ligneDe(r, '2027-03-01', 'courses').depense).toBe(E('51,10'));
+    expect(r.periodes.map((p) => p.resteLibre)).toEqual([null, null, null]);
+    // Les contrôles anti-double comptage passent toujours : rien n'est perdu ni compté deux fois.
+    sain(f, b, r);
+    // Et une nouvelle saisie dans la même situation est acceptée (aucune erreur du moteur).
+    const encore: FaitsBudgets = { ...b, depenses: [...depenses, depense('n', '2027-03-20', E('12,00'), 'loisirs')] };
+    expect(() => calculerB(f, encore, TROIS_MOIS)).not.toThrow();
+    const choisi = appliquerChoixDepenses(f, encore, [{ genre: 'part', reference: 'n', echeanceCle: null }]);
+    expect(() => calculerB(choisi.faits, choisi.budgets, TROIS_MOIS)).not.toThrow();
+  });
+
+  it('UNE SEULE alerte par charge, quel que soit le nombre de périodes : une anomalie, une entrée dans « chargesSansCategorie » qui liste les périodes, une seule incohérence K18 par période', () => {
+    const f = faits({ regles: sansCategorie('loyer') });
+    const r = calculerB(f, { budgets: budgetsJeuDeDepart(), depenses }, TROIS_MOIS);
+    expect(r.anomalies.filter((a) => a.code === 'charge-sans-categorie')).toHaveLength(1);
+    expect(r.chargesSansCategorie).toEqual([{ regleId: 'loyer', libelle: 'Loyer', periodes: ['2027-01-01', '2027-02-01', '2027-03-01'] }]);
+    for (const p of r.periodes) {
+      expect(p.incoherences.filter((k) => k.code === 'K18')).toHaveLength(1);
+    }
+  });
+
+  it('une période longue qui contient DEUX échéances de la même charge sans catégorie : toujours une seule incohérence K18 pour cette période', () => {
+    const f: FaitsMoteur = {
+      ...faits({ regles: [mensuelle('salaire', 'revenu', 'Salaire', E('2 000,00'), 28), { ...mensuelle('loyer', 'charge', 'Loyer', E('700,00'), 5), categorie: null }], debutSuivi: '2027-01-20' }),
+      reglagesPeriode: [{ type: 'paie-a-paie', dateEffet: '2020-01-01', regleRevenuPrincipalId: 'salaire' }],
+      versements: [
+        { id: 'p1', echeanceCle: 'salaire@2027-01-28', dateReelle: '2027-01-28', montant: E('2 000,00') },
+        { id: 'p2', echeanceCle: 'salaire@2027-03-28', dateReelle: '2027-03-28', montant: E('2 000,00') },
+      ],
+    };
+    const r = calculerB(f, { budgets: [], depenses: [depense('d', '2027-02-10', E('30,00'), 'courses')] }, { jusquau: '2027-03-30', aujourdhui: '2027-03-30' });
+    const longue = r.periodes.find((p) => p.periode.debut === '2027-01-28')!;
+    expect(longue.lignes.filter((l) => l.regleId === 'loyer')).toHaveLength(2);
+    expect(longue.incoherences.filter((k) => k.code === 'K18')).toHaveLength(1);
+    expect(r.chargesSansCategorie).toHaveLength(1);
+  });
+
+  it('UN GESTE suffit : indiquer la catégorie de la charge lève K18 dans TOUTES les périodes à la fois, rend les restes libres, et ne demande plus rien', () => {
+    const avant = calculerB(faits({ regles: sansCategorie('loyer') }), { budgets: budgetsJeuDeDepart(), depenses }, TROIS_MOIS);
+    expect(avant.periodes.every((p) => p.resteLibre === null)).toBe(true);
+    const apres = calculerB(faitsJeuDeDepart(), { budgets: budgetsJeuDeDepart(), depenses }, TROIS_MOIS);
+    expect(apres.chargesSansCategorie).toEqual([]);
+    expect(apres.anomalies.filter((a) => a.code === 'charge-sans-categorie')).toEqual([]);
+    expect(apres.periodes.every((p) => p.incoherences.length === 0 && p.resteLibre !== null)).toBe(true);
+  });
+
+  it('sans dépense, rien n\'est signalé : une charge sans catégorie n\'a aucune alerte tant qu\'aucune dépense n\'est comptée dans la période', () => {
+    const r = calculerB(faits({ regles: sansCategorie('loyer') }), { budgets: budgetsJeuDeDepart() }, TROIS_MOIS);
+    expect(r.chargesSansCategorie).toEqual([]);
+    expect(r.anomalies.filter((a) => a.code === 'charge-sans-categorie')).toEqual([]);
+    expect(r.periodes.every((p) => p.resteLibre !== null)).toBe(true);
+  });
+
+  it('la catégorie « autre » est une catégorie : une charge qu\'on ne veut pas comparer aux dépenses la reçoit et plus aucune alerte ne revient', () => {
+    const f = faits({ regles: regles.map((r) => (r.id === 'loyer' ? { ...r, categorie: 'autre' } : r)) });
+    const r = calculerB(f, { budgets: budgetsJeuDeDepart(), depenses }, TROIS_MOIS);
+    expect(r.chargesSansCategorie).toEqual([]);
+    expect(r.periodes.every((p) => p.resteLibre !== null)).toBe(true);
+  });
+
+  it('la période provisoire est identifiable à chaque calcul : indicateur « periodeProvisoire », période ouverte, fin seulement prévue ; la première période réelle ne l\'est jamais', () => {
+    const regles2 = [mensuelle('salaire', 'revenu', 'Salaire', E('2 000,00'), 26)];
+    const base: FaitsMoteur = { ...faits({ regles: regles2, debutSuivi: '2026-12-08' }), reglagesPeriode: [{ type: 'paie-a-paie', dateEffet: '2020-01-01', regleRevenuPrincipalId: 'salaire' }] };
+    const provisoire = calculerB(base, { budgets: [] }, { jusquau: '2027-01-20', aujourdhui: '2027-01-20' }).periodes;
+    expect(provisoire[0]).toMatchObject({ periodeProvisoire: true });
+    expect(provisoire[0]?.periode).toMatchObject({ ouverte: true, finPrevue: true });
+    expect(provisoire.slice(1).every((p) => !p.periodeProvisoire)).toBe(true);
+    const reelle = calculerB(
+      { ...base, versements: [{ id: 'paie', echeanceCle: 'salaire@2026-12-26', dateReelle: '2026-12-26', montant: E('2 000,00') }] },
+      { budgets: [] },
+      { jusquau: '2027-01-20', aujourdhui: '2027-01-20' },
+    ).periodes;
+    expect(reelle.every((p) => !p.periodeProvisoire)).toBe(true);
+    // Les autres types de période ne sont jamais provisoires.
+    const civil = calculerB(faitsJeuDeDepart(), { budgets: [] }, TROIS_MOIS).periodes;
+    expect(civil.every((p) => !p.periodeProvisoire)).toBe(true);
+  });
+});

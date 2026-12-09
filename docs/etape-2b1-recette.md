@@ -5,7 +5,7 @@
 ## 1. Ce que tu peux vérifier sans rien installer
 
 - Sur la page de la pull request, le contrôle **« Contrôles, tests et construction »** doit être **vert** (types, contrôle des données personnelles, tous les tests, construction, essais en navigateur).
-- **Les 479 tests existants sont conservés, sans aucune modification** ; **129 tests** s'y ajoutent (**608** au total) : 108 pour le lot, 21 après la vérification du 9 décembre 2026. Huit fichiers nouveaux dans `tests/unit/moteur/` : `budgets-scenarios-base`, `budgets-scenarios-nouveaux`, `budgets-methodes-et-dates`, `budgets-proprietes`, `budgets-defauts-volontaires`, `budgets-garde-fous`, `budgets-verifications-cloture` et l'aide `aides-budgets`.
+- **Les 479 tests existants sont conservés, sans aucune modification** ; **137 tests** s'y ajoutent (**616** au total) : 108 pour le lot, 29 après la vérification du 9 décembre 2026. Huit fichiers nouveaux dans `tests/unit/moteur/` : `budgets-scenarios-base`, `budgets-scenarios-nouveaux`, `budgets-methodes-et-dates`, `budgets-proprietes`, `budgets-defauts-volontaires`, `budgets-garde-fous`, `budgets-verifications-cloture` et l'aide `aides-budgets`.
 
 ## 2. Les 19 scénarios du lot reproduisent tes chiffres
 
@@ -37,7 +37,7 @@
 
 - **20 000 situations tirées au hasard** (graine fixe) : aucune dépense perdue ni comptée deux fois, aucun montant négatif, le non confirmé jamais plus grand que le cumulé, le cumulé d'une période est le restant de la précédente, l'équation de conservation vraie au centime. Les tirages **exercent vraiment** dépassements, non confirmé, dépenses à part, K14, K16 et doublons (le test échoue sinon).
 - **Six propriétés de plus** : l'ordre des faits est indifférent ; le résultat d'une période ne dépend pas de la durée demandée ; les confirmations ne changent **jamais** le total, le reste libre, les dépassements ni les restants ; tout confirmer remet le non confirmé à zéro ; un changement de budgets ne touche pas les périodes closes ; compter une dépense dans la première période est réversible.
-- **Les tests savent échouer** : **26 défauts fabriqués exprès** (dépense perdue ou doublée, centime perdu, date modifiée, restant négatif, dépassement non payé, somme non confirmée présentée comme sûre, « en banque », fiabilité « certain »…) sont tous **détectés**.
+- **Les tests savent échouer** : **27 défauts fabriqués exprès** (dépense perdue ou doublée, centime perdu, date modifiée, restant négatif, dépassement non payé, somme non confirmée présentée comme sûre, « en banque », fiabilité « certain »…) sont tous **détectés**.
 - **Des faits invalides sont refusés** avec un message clair (dotation négative, part nulle, date impossible, instant invalide, ticket inconnu, champ inconnu, date d'effet au milieu d'une période…).
 
 ## 5. Ce que ces tests ne prouvent pas
@@ -54,3 +54,4 @@
 - **A. Avant la première paie** : 300 dates de dépense tirées avant, dans et après les périodes, avec ou sans le choix « première période », dans quatre configurations (mois civil, jour choisi, paie à paie sans paie saisie, paie à paie avec paie saisie) : **jamais une période de plus, de moins, étendue ou déplacée** ; la vraie date est toujours conservée.
 - **B. Charges sans catégorie** : le trou existait (aucune alerte) ; les tests **échouent sur l'ancien moteur et passent sur le nouveau** (6 tests rouges avant correction). Un contrôle indépendant (`verifierInvariantsBudgets`) vérifie après **chaque** calcul des 20 000 tirages qu'aucun reste libre n'est donné dans ce cas.
 - **C. Déficits** : reste libre négatif exact (− 77,68 €, − 97,68 €, − 171,78 €, − 267,68 €), équation vraie au centime, restants de budgets jamais négatifs, causes lisibles, aucun report automatique, `null` jamais confondu avec un déficit ; les tirages au hasard contiennent des restes libres négatifs (le test échoue sinon).
+- **Tes deux conditions sur K18 (9 décembre, 14 h 59 UTC)** : la saisie n'est **jamais** bloquée (toutes les dépenses sont acceptées et comptées, seul le reste libre est retenu) ; **une seule alerte par charge**, même sur plusieurs périodes (un défaut trouvé et corrigé : deux alertes dans une période longue qui contient deux échéances de la même charge) ; **un geste** (indiquer la catégorie de la charge) lève tout partout ; la période provisoire est marquée à chaque calcul. Le reste est une exigence d'écran (cahier V1.16, section 3 duodecies.3).

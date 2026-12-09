@@ -1504,8 +1504,10 @@ function chercherDepensesRessemblantes(contexte: ContexteSaisies, saisies: reado
     }
   }
 
-  // K18 : une charge sans catégorie dont une échéance libre tombe dans une période où une dépense est comptée.
+  // K18 : une charge sans catégorie dont une échéance libre tombe dans une période où une dépense est comptée. UNE seule incohérence
+  // par charge et par période (une période longue peut contenir deux échéances de la même charge), UNE seule anomalie par charge.
   const signalees = new Set<string>();
+  const parPeriode = new Set<string>();
   for (const [regleId, liste] of entrees.echeancesParRegle) {
     const regle = reglesParId.get(regleId);
     const premiere = liste[0];
@@ -1530,6 +1532,10 @@ function chercherDepensesRessemblantes(contexte: ContexteSaisies, saisies: reado
           message: `La charge « ${regle.libelle} » n'a pas de catégorie : l'application ne peut pas vérifier qu'une dépense saisie ne la double pas. Indiquez sa catégorie.`,
         });
       }
+      if (parPeriode.has(`${index}|${regleId}`)) {
+        continue;
+      }
+      parPeriode.add(`${index}|${regleId}`);
       incoherencesParPeriode[index]?.push({
         code: 'K18',
         message: `La charge « ${regle.libelle} » (échéance du ${libelleDate(echeance.dateNominale)}) n'a pas de catégorie, alors que des dépenses sont saisies dans cette période : le même argent risque d'être compté deux fois sans qu'on puisse le voir. Indiquez la catégorie de cette charge.`,
