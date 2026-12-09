@@ -37,3 +37,7 @@ Lot **autorisé seul** par le propriétaire le 9 décembre 2026 (15 h 38 UTC), p
 - L'**heure** d'un déplacement est inconnue (date seule) ; le moteur n'a pas d'horloge.
 - **Un versement vers l'épargne qui réalise un versement prévu, puis le déplacement inverse le même jour** : aucun double comptage (reste libre 322,32 + 200,00 = 522,32 € dans l'exemple ; `deplacements-versement-prevu-et-inverse`). Un versement rattaché **inférieur** au prévu laisse le prévu réservé tant que la ligne n'est pas déclarée terminée (R1.6).
 - **Hors lot** : le report du déficit (S-50, S-54 : temps 2C) ; remboursements, bons, avoirs (2B-3) ; chaîne complète et preuves (2B-4).
+
+## Limite au-delà de six déplacements le même jour (validée provisoirement)
+
+**Décision du propriétaire du 9 décembre 2026 (19 h 58 UTC)** : la limite est **validée PROVISOIREMENT** ; sa **revue est OBLIGATOIRE au lot 2B-4**, avec la vérification des **performances sur téléphone**. Jusqu'à six déplacements à la même date, **tous les ordres sont essayés** (K17 exacte) ; au-delà, **ordre glouton** : **jamais de déficit masqué** (testé), mais l'**alerte K17 peut être inutile**. Aucune mesure n'a été faite sur téléphone (repère de 1 à 10 ms dans le pire cas sur la machine de développement). Constante : `LIMITE_ORDRE_COMPLET` dans `src/engine/deplacements.ts` ; **rien n'est changé avant la décision du propriétaire**.

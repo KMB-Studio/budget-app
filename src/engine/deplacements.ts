@@ -91,7 +91,10 @@ export interface EtatDeBudget {
   dette: Centimes;
 }
 
-/** Au plus ce nombre de déplacements à la même date : tous les ordres sont essayés ; au-delà, un ordre glouton (sûr, mais pas toujours le meilleur). */
+/**
+ * Au plus ce nombre de déplacements à la même date : tous les ordres sont essayés ; au-delà, un ordre glouton (sûr, mais pas toujours le meilleur).
+ * Limite validée PROVISOIREMENT par le propriétaire (9 décembre 2026, 19 h 58 UTC) : revue OBLIGATOIRE au lot 2B-4, avec les performances sur téléphone.
+ */
 export const LIMITE_ORDRE_COMPLET = 6;
 
 /** Passe un déplacement sur des états de budgets (les mêmes règles que le calcul) et rend ce que le budget d'origine n'avait pas. */
@@ -128,7 +131,7 @@ export function ordreQuiCouvreLeMieux(mouvements: readonly MouvementDeBudget[], 
   }
   if (tries.length > LIMITE_ORDRE_COMPLET) {
     // Ordre glouton : le premier déplacement couvert, sinon le premier. Toujours sûr (un ordre qui couvre tout est une preuve), parfois
-    // une alerte inutile quand il existe un meilleur ordre : limite écrite, à revoir avec les chaînes complexes (lot 2B-4).
+    // une alerte inutile quand il existe un meilleur ordre : limite validée provisoirement, à revoir obligatoirement au lot 2B-4 (chaînes complexes, performances sur téléphone).
     const restants = [...tries];
     const etatsGlouton = copieEtats(new Map(etats));
     const ordre: string[] = [];
