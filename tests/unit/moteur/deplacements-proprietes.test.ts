@@ -278,9 +278,14 @@ describe('2B-2 — des milliers de situations tirées au hasard : les invariants
       const montant = 1 + Math.floor(hasard() * 60_000);
       const a = actifs[Math.floor(hasard() * actifs.length)]!;
       const b2 = actifs.length > 1 ? actifs[Math.floor(hasard() * actifs.length)]! : a;
-      const aller: Deplacement = hasard() < 0.5 && b2.id !== a.id
+      // Trois sortes de paires : budget → budget, reste libre → budget, reste libre → épargne (sans rattachement : si le déplacement
+      // ressemble à un versement prévu, K15 le propose et la paire est écartée plus bas).
+      const sorte = hasard();
+      const aller: Deplacement = sorte < 0.35 && b2.id !== a.id
         ? { id: 'x1', date, montant, de: { genre: 'budget', budgetId: a.id }, vers: { genre: 'budget', budgetId: b2.id } }
-        : { id: 'x1', date, montant, de: { genre: 'reste-libre' }, vers: { genre: 'budget', budgetId: a.id } };
+        : sorte < 0.7
+          ? { id: 'x1', date, montant, de: { genre: 'reste-libre' }, vers: { genre: 'budget', budgetId: a.id } }
+          : { id: 'x1', date, montant, de: { genre: 'reste-libre' }, vers: { genre: 'epargne' } };
       const retour: Deplacement = { id: 'x2', date, montant, de: aller.vers, vers: aller.de };
       const sans = calculerOuNull(t.f, base, t.options);
       const avec = calculerOuNull(t.f, { ...base, deplacements: [aller, retour] }, t.options);

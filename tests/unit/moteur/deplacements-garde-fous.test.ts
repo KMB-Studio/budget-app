@@ -186,6 +186,33 @@ describe('2B-2 — le même jour : les dépenses d\'abord, puis les déplacement
     }
   });
 
+  it('M4 est un ordre FIXE entre dépenses et déplacements (jamais « le plus favorable ») ; seul l\'ordre des déplacements entre eux, quand l\'heure est inconnue, est un choix du moteur', () => {
+    // Courses : 500,00 € ; vêtements : 150,00 €. Le 10, une dépense de 450,00 € (courses) et deux déplacements.
+    const f2 = faitsJeuDeDepart();
+    const depenseDuJour = depense('x', '2027-01-10', E('450,00'), 'courses');
+    // (1) Dépense du jour + déplacement hors de courses (100,00 €) : la dépense passe D'ABORD, il ne reste que 50,00 € → non couvert, K17,
+    //     alors que le déplacement, passé en premier, aurait été couvert : M4 ne cherche jamais l'ordre favorable entre une dépense et un déplacement.
+    const seul: FaitsBudgets = { budgets: budgetsJeuDeDepart(), depenses: [depenseDuJour], deplacements: [deplacement('d1', '2027-01-10', E('100,00'), bud('courses'), bud('vetements'))] };
+    const r1 = calculerB(f2, seul);
+    const k17 = bilanDu(r1, '2027-01-01').incoherences.filter((k) => k.code === 'K17');
+    expect(k17).toHaveLength(1);
+    expect(k17[0]?.donnees).toMatchObject({ deplacementId: 'd1', couvert: E('50,00'), nonCouvert: E('50,00') });
+    // (2) Deux déplacements du même jour (heure inconnue) : le moteur les passe dans l'ordre qui couvre le mieux. « vêtements → courses »
+    //     (d2) d'abord, puis « courses → vêtements » (d1) : couverts tous les deux, aucune alerte. Dans l'ordre des identifiants, d1 serait
+    //     non couvert. Les dépenses, elles, sont passées avant dans les deux cas : courses reste à 500,00 − 450,00 + 100,00 − 100,00 = 50,00 €.
+    const deux: FaitsBudgets = {
+      budgets: budgetsJeuDeDepart(),
+      depenses: [depenseDuJour],
+      deplacements: [deplacement('d1', '2027-01-10', E('100,00'), bud('courses'), bud('vetements')), deplacement('d2', '2027-01-10', E('100,00'), bud('vetements'), bud('courses'))],
+    };
+    const r2 = calculerB(f2, deux);
+    expect(bilanDu(r2, '2027-01-01').incoherences.filter((k) => k.code === 'K17')).toEqual([]);
+    expect(ligneDe(r2, '2027-01-01', 'courses')).toMatchObject({ depense: E('450,00'), restant: E('50,00'), depassement: 0 });
+    expect(ligneDe(r2, '2027-01-01', 'vetements').restant).toBe(E('150,00'));
+    expect(bilanDu(r2, '2027-01-01').resteLibre).toBe(E('322,32'));
+    expect(verifierInvariantsDeplacements(f2, deux, r2)).toEqual([]);
+  });
+
   it('deux déplacements du même jour hors du même budget qui, ensemble, dépassent son restant : un seul est signalé (celui qui n\'est pas couvert), les chiffres sont ceux de la période entière', () => {
     const budgets = [budget('a', E('100,00'), ['a']), budget('b', 0, ['b'])];
     const b: FaitsBudgets = { budgets, deplacements: [deplacement('d1', '2027-01-15', E('70,00'), bud('a'), bud('b')), deplacement('d2', '2027-01-15', E('70,00'), bud('a'), bud('b'))] };
