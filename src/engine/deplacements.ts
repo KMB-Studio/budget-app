@@ -67,3 +67,97 @@ export function libelleEuros(centimes: Centimes): string {
   const entiers = chiffres.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   return `${negatif ? '−' : ''}${entiers},${chiffres.slice(-2)} €`;
 }
+
+// ───────────────────────── L'ordre des déplacements d'une même date (heure inconnue) ─────────────────────────
+//
+// Le même jour, les DÉPENSES passent toujours d'abord (M4). Entre eux, des déplacements de la même date n'ont pas d'heure : le moteur
+// cherche, parmi TOUS les ordres possibles, celui qui laisse le moins d'argent « non couvert » (zéro s'il en existe un) ; à égalité, le
+// premier dans l'ordre des identifiants (le résultat ne dépend jamais de l'ordre de saisie). Deux garanties, testées :
+//  - JAMAIS de déficit masqué : une alerte (K17) est donnée exactement quand AUCUN ordre ne couvre tout, et ce que le budget n'avait pas
+//    reste un dépassement payé par le reste libre ;
+//  - JAMAIS d'opération modifiée : l'ordre est interne au calcul, la date, le montant, le sens et l'identifiant restent ceux qui ont été saisis.
+
+/** Un déplacement vu seulement par ses montants : le budget qu'il quitte (ou `null`) et celui où il entre (ou `null`). */
+export interface MouvementDeBudget {
+  id: string;
+  montant: Centimes;
+  depuis: string | null;
+  vers: string | null;
+}
+
+/** Ce qu'un budget contient (`solde`) et ce que le reste libre a déjà payé pour lui (`dette`) à un moment du jour. */
+export interface EtatDeBudget {
+  solde: Centimes;
+  dette: Centimes;
+}
+
+/** Au plus ce nombre de déplacements à la même date : tous les ordres sont essayés ; au-delà, un ordre glouton (sûr, mais pas toujours le meilleur). */
+export const LIMITE_ORDRE_COMPLET = 6;
+
+/** Passe un déplacement sur des états de budgets (les mêmes règles que le calcul) et rend ce que le budget d'origine n'avait pas. */
+function passerMouvement(etats: Map<string, EtatDeBudget>, m: MouvementDeBudget): Centimes {
+  let manque = 0;
+  if (m.depuis !== null) {
+    const etat = etats.get(m.depuis);
+    if (etat !== undefined) {
+      const couvert = Math.min(etat.solde, m.montant);
+      etat.solde -= couvert;
+      manque = m.montant - couvert;
+      etat.dette += manque;
+    }
+  }
+  if (m.vers !== null) {
+    const etat = etats.get(m.vers);
+    if (etat !== undefined) {
+      // Ce qui entre couvre d'abord le dépassement déjà payé par le reste libre (R6).
+      const reglement = Math.min(etat.dette, etat.solde + m.montant);
+      etat.solde += m.montant - reglement;
+      etat.dette -= reglement;
+    }
+  }
+  return manque;
+}
+
+const copieEtats = (etats: Map<string, EtatDeBudget>): Map<string, EtatDeBudget> => new Map([...etats.entries()].map(([id, e]) => [id, { ...e }]));
+
+/** L'ordre (liste d'identifiants) dans lequel passer des déplacements de la même date : celui qui couvre le mieux, puis l'ordre des identifiants. */
+export function ordreQuiCouvreLeMieux(mouvements: readonly MouvementDeBudget[], etats: ReadonlyMap<string, EtatDeBudget>): string[] {
+  const tries = [...mouvements].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (tries.length <= 1) {
+    return tries.map((m) => m.id);
+  }
+  if (tries.length > LIMITE_ORDRE_COMPLET) {
+    // Ordre glouton : le premier déplacement couvert, sinon le premier. Toujours sûr (un ordre qui couvre tout est une preuve), parfois
+    // une alerte inutile quand il existe un meilleur ordre : limite écrite, à revoir avec les chaînes complexes (lot 2B-4).
+    const restants = [...tries];
+    const etatsGlouton = copieEtats(new Map(etats));
+    const ordre: string[] = [];
+    while (restants.length > 0) {
+      const couvrable = restants.findIndex((m) => m.depuis === null || (etatsGlouton.get(m.depuis)?.solde ?? 0) >= m.montant);
+      const [prochain] = restants.splice(couvrable < 0 ? 0 : couvrable, 1);
+      if (prochain !== undefined) {
+        passerMouvement(etatsGlouton, prochain);
+        ordre.push(prochain.id);
+      }
+    }
+    return ordre;
+  }
+  let meilleur: { manque: Centimes; ordre: string[] } = { manque: Number.POSITIVE_INFINITY, ordre: tries.map((m) => m.id) };
+  const explorer = (restants: readonly MouvementDeBudget[], etatsCourants: Map<string, EtatDeBudget>, manque: Centimes, ordre: readonly string[]): void => {
+    if (manque >= meilleur.manque) {
+      return; // à égalité on garde le premier trouvé : l'ordre des identifiants
+    }
+    if (restants.length === 0) {
+      meilleur = { manque, ordre: [...ordre] };
+      return;
+    }
+    for (let i = 0; i < restants.length && meilleur.manque > 0; i += 1) {
+      const m = restants[i]!;
+      const suite = copieEtats(etatsCourants);
+      const perdu = passerMouvement(suite, m);
+      explorer([...restants.slice(0, i), ...restants.slice(i + 1)], suite, manque + perdu, [...ordre, m.id]);
+    }
+  };
+  explorer(tries, copieEtats(new Map(etats)), 0, []);
+  return meilleur.ordre;
+}
