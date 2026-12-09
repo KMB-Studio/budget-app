@@ -1,4 +1,5 @@
-// Les faits et les résultats du temps 2B-1 : budgets, dépenses, ventilation, confirmations, doublons, tickets retrouvés.
+// Les faits et les résultats du temps 2B : budgets, dépenses, ventilation, confirmations, doublons, tickets retrouvés (2B-1) et
+// déplacements d'argent (2B-2).
 // Aucun stockage, aucun écran : de simples données. Montants en centimes entiers, dates du calendrier local (AAAA-MM-JJ),
 // instants en heure universelle (AAAA-MM-JJTHH:MM:SSZ) puisque le moteur n'a pas d'horloge : il les reçoit comme des faits (T5).
 //
@@ -6,7 +7,7 @@
 // l'argent présent sur un compte (R4.14, point 6).
 
 import type { DateCivile } from './dates.ts';
-import type { BilanPeriode, Centimes, RapprochementDepense, ResultatMoteur } from './types.ts';
+import type { BilanPeriode, CandidatRapprochement, Centimes, RapprochementDepense, ResultatMoteur } from './types.ts';
 
 /** Une catégorie rattachée à un budget, sur [depuis, jusqua[ (bornes facultatives) : une catégorie n'a qu'un budget à la fois (R4.12). */
 export interface RattachementCategorie {
@@ -102,6 +103,12 @@ export interface FaitsBudgets {
   confirmations?: ConfirmationDepenses[];
   /** Dépenses que l'utilisateur a confirmées comme DISTINCTES d'une autre (« c'est distinct » : jamais redemandé, R5.10). */
   depensesDistinctes?: string[];
+  /** Temps 2B-2 : les déplacements d'argent (reste libre, budgets, épargne). Facultatif : sans eux, rien ne change. */
+  deplacements?: Deplacement[];
+  /** Temps 2B-2 : de l'argent liquide pris au distributeur. Aucun effet sur aucun calcul, aucune dépense créée (S-47). */
+  especesRetirees?: EspecesRetirees[];
+  /** Temps 2B-2 : déplacements vers l'épargne que l'utilisateur a confirmés DISTINCTS d'un versement prévu (« c'est distinct », K15). */
+  deplacementsDistincts?: string[];
 }
 
 /** La nature d'un montant du résultat : ce que KOMBIEN peut vraiment en dire (R4.14, point 6). */
@@ -140,6 +147,16 @@ export interface MontantsBudget {
   restantNonConfirme: Centimes;
   /** « Réellement disponible » : la part sûre seulement (confirmée par les dépenses saisies, jamais l'argent d'un compte). */
   reellementDisponible: Centimes;
+  /** Temps 2B-2 : ce qui est ENTRÉ dans ce budget par des déplacements pendant la période (en entier), dont la part non confirmée. */
+  deplacementsEntrants: Centimes;
+  deplacementsEntrantsNonConfirmes: Centimes;
+  /** Temps 2B-2 : ce qui est SORTI de ce budget par des déplacements pendant la période (en entier), dont la part non confirmée. */
+  deplacementsSortants: Centimes;
+  deplacementsSortantsNonConfirmes: Centimes;
+  /** Dotation + cumulé + entrées − sorties (R6) : une comptabilité, négative quand un déplacement n'est pas couvert. */
+  disponibleApresDeplacements: Centimes;
+  /** La part des déplacements sortants que le budget ne couvrait pas à leur date (K17) : payée par le reste libre, comme un dépassement. */
+  deplacementsNonCouverts: Centimes;
 }
 
 export type ImputationDepense = 'budget' | 'hors-budget' | 'non-attribuee';
@@ -175,10 +192,13 @@ export interface BudgetsPeriode {
   confirmeJusquau: DateCivile | null;
   /**
    * L'équation de conservation du temps 2B (T6), vraie au centime quand il y a un reste libre :
-   * revenus + cumulés entrants = charges + épargne + dépenses dans les budgets + hors budget + restants + reste libre.
+   * revenus + cumulés entrants + apports d'épargne = charges + épargne + dépenses dans les budgets + hors budget + restants +
+   * reste libre + versements vers l'épargne depuis les budgets. (Sans déplacement : les deux derniers termes sont nuls.)
    */
   equation: { gauche: Centimes; droite: Centimes; juste: boolean } | null;
   natures: typeof NATURES_DES_MONTANTS;
+  /** Temps 2B-2 : les déplacements d'argent de la période. */
+  deplacements: DeplacementsPeriode;
 }
 
 export interface BilanPeriodeBudgets extends BilanPeriode {
@@ -251,6 +271,14 @@ export interface ResultatBudgets extends Omit<ResultatMoteur, 'periodes'> {
   doublons: GroupeDoublons[];
   propositionsTickets: PropositionTicket[];
   ticketsAChoisir: TicketACommenter[];
+  /** Temps 2B-2 : les déplacements qu'aucune période ne contient (listés à part, jamais comptés, jamais perdus). */
+  deplacementsHorsPeriodes: DeplacementHorsPeriodes[];
+  /** Temps 2B-2 : les déplacements annulés (corbeille, récupérables) : aucun effet, aucun calcul. */
+  deplacementsAnnules: { id: string; date: DateCivile; montant: Centimes }[];
+  /** Temps 2B-2 (K15) : les déplacements vers l'épargne proposés au rapprochement avec un versement prévu. */
+  rapprochementsDeplacements: RapprochementDeplacement[];
+  /** Temps 2B-2 : les espèces prises au distributeur, listées : aucun effet sur aucun calcul. */
+  especesRetirees: EspecesRetireesListe;
 }
 
 /** Ce que change un changement de budgets, période par période (M2) : l'ancien et le nouveau reste libre, expliqués. */
@@ -273,3 +301,148 @@ export type ChoixDepense =
   | { genre: 'part'; reference: string; echeanceCle: string | null }
   | { genre: 'doublon'; depenseId: string; reponse: 'doublon' | 'distincte'; le?: string }
   | { genre: 'premiere-periode'; depenseId: string; compter: boolean };
+
+// ───────────────────────────── Temps 2B-2 : déplacements d'argent ─────────────────────────────
+
+/**
+ * Une extrémité d'un déplacement : le reste libre, un budget, ou l'épargne. L'épargne n'est que des MOUVEMENTS (aucun solde, aucun
+ * compte : ils sont du temps 2C). Un déplacement n'est jamais une dépense ni un revenu (R6).
+ */
+export type ExtremiteDeplacement = { genre: 'reste-libre' } | { genre: 'budget'; budgetId: string } | { genre: 'epargne' };
+
+/**
+ * Un déplacement d'argent à une DATE (sans heure : le même jour, les dépenses passent d'abord, M4). Un déplacement fait à une date n'est
+ * jamais modifié par une correction ultérieure (R12.3) : si une correction le rend non couvert, le moteur l'explique (K17), l'utilisateur
+ * décide (corriger la date, l'annuler, ou le garder, M5).
+ */
+export interface Deplacement {
+  id: string;
+  date: DateCivile;
+  /** Toujours positif : le sens vient de la source et de la destination. */
+  montant: Centimes;
+  de: ExtremiteDeplacement;
+  vers: ExtremiteDeplacement;
+  libelle?: string;
+  /**
+   * Reste libre → épargne seulement : l'échéance d'épargne prévue que ce déplacement RÉALISE (R6.3). Un choix de l'utilisateur, jamais
+   * décidé par le moteur (K15) : sans lui, un déplacement qui ressemble à un versement prévu est seulement proposé au rapprochement.
+   */
+  echeanceCle?: string | null;
+  /**
+   * ANNULÉ (corbeille, récupérable) : le déplacement n'a jamais existé pour tous les calculs, la situation précédente est rétablie
+   * EXACTEMENT. Ce n'est pas un nouveau déplacement en sens inverse, qui laisse le premier dans l'historique.
+   */
+  annule?: boolean;
+  /**
+   * « Je garde ce déplacement » (M5) : l'utilisateur a vu que le budget ne le couvrait qu'à hauteur de ce montant et le garde tel quel.
+   * Lève l'alerte K17 de ce déplacement SEUL, sans changer aucun chiffre ; elle revient si la couverture change encore.
+   */
+  gardeCouvertA?: Centimes | null;
+}
+
+/** Des espèces prises au distributeur : aucun effet sur aucun calcul, aucune dépense créée, aucun « portefeuille d'espèces » (S-47). */
+export interface EspecesRetirees {
+  id: string;
+  date: DateCivile;
+  montant: Centimes;
+  libelle?: string;
+  annule?: boolean;
+}
+
+export type StatutOrigine = 'sur' | 'non-confirme';
+
+/** D'où vient une somme déplacée : la période d'origine (son début) et ce qu'elle vaut AUJOURD'HUI d'après les confirmations (M6). */
+export interface OrigineSomme {
+  periodeDebut: DateCivile;
+  montant: Centimes;
+  statut: StatutOrigine;
+}
+
+/** Un déplacement placé dans une période, avec ce que le moteur en dit. */
+export interface DeplacementPeriode {
+  id: string;
+  libelle: string | null;
+  date: DateCivile;
+  montant: Centimes;
+  de: ExtremiteDeplacement;
+  vers: ExtremiteDeplacement;
+  echeanceCle: string | null;
+  /** Ce qui a été pris, par période d'origine (le sûr d'abord pour un budget, le non confirmé d'abord pour le reste libre et l'épargne). */
+  origines: OrigineSomme[];
+  /** La part non confirmée de la somme déplacée : elle suit l'argent et n'est jamais « réellement disponible » (R4.14). */
+  dontNonConfirme: Centimes;
+  /** Source = budget : ce que le budget couvrait à la date du déplacement (après les dépenses du jour, M4) ; sinon le montant en entier. */
+  couvert: Centimes;
+  nonCouvert: Centimes;
+  /** L'utilisateur a dit « je garde » pour cette couverture exacte (M5). */
+  garde: boolean;
+}
+
+/** Un déplacement du reste libre qui dépasse ce que la période laisse : permis (M7), jamais bloquant, expliqué. */
+export interface AvertissementResteLibre {
+  deplacementIds: string[];
+  /** De combien le reste libre est négatif à cause de ces déplacements (au plus leur total). */
+  depassement: Centimes;
+}
+
+export const NATURES_DES_DEPLACEMENTS = {
+  deplacement: 'saisi',
+  apportEpargne: 'saisi',
+  versementEpargne: 'saisi',
+  resteLibreNonConfirme: 'calcule-d-apres-les-saisies',
+  resteLibreReellementDisponible: 'calcule-d-apres-les-saisies',
+  epargneNonConfirmee: 'calcule-d-apres-les-saisies',
+} as const satisfies Record<string, NatureMontant>;
+
+export interface DeplacementsPeriode {
+  liste: DeplacementPeriode[];
+  /** Argent qui ENTRE dans KOMBIEN depuis l'épargne sans être un revenu : épargne → reste libre ou → budget (S-44, S-46). */
+  apportsEpargne: Centimes;
+  /** Reste libre → épargne (en entier) : déjà dans « épargne » du bilan (versement d'épargne du temps 2A, S-43, S-48, S-49). */
+  versementsEpargneDepuisResteLibre: Centimes;
+  /** Budget → épargne : le reste libre ne bouge pas, le restant du budget baisse (S-45). */
+  versementsEpargneDepuisBudgets: Centimes;
+  /** Ce que le reste libre porte de NON confirmé, avant plafond (venu d'un budget ou de l'épargne, avec son origine, R4.14). */
+  nonConfirmePorteParLeResteLibre: Centimes;
+  /** Au plus ce qui reste du reste libre (un reste libre nul ou négatif ne porte rien) ; `null` si le reste libre est inconnu. */
+  resteLibreNonConfirme: Centimes | null;
+  /** Le reste libre moins sa part non confirmée : jamais plus que la part sûre. `null` si le reste libre est inconnu. */
+  resteLibreReellementDisponible: Centimes | null;
+  /** La part non confirmée de ce qui est entré dans l'épargne pendant la période : signalée, jamais « mise de côté réellement » (T2). */
+  epargneNonConfirmeeEntree: Centimes;
+  /** La part non confirmée que l'épargne porte à la fin de la période (aucun solde : seulement ce qui y est entré). */
+  epargneNonConfirmee: Centimes;
+  avertissementResteLibre: AvertissementResteLibre | null;
+  natures: typeof NATURES_DES_DEPLACEMENTS;
+}
+
+export type MotifDeplacementHorsPeriodes = 'avant-le-debut-du-suivi' | 'apres-les-periodes-calculees';
+
+/** Un déplacement qu'aucune période ne contient : accepté, conservé, listé à part, jamais compté (comme une dépense, M3). */
+export interface DeplacementHorsPeriodes {
+  id: string;
+  date: DateCivile;
+  montant: Centimes;
+  de: ExtremiteDeplacement;
+  vers: ExtremiteDeplacement;
+  motif: MotifDeplacementHorsPeriodes;
+}
+
+export interface EspecesRetireesListe {
+  liste: { id: string; date: DateCivile; montant: Centimes; libelle: string | null }[];
+  total: Centimes;
+}
+
+/** K15 : un déplacement vers l'épargne qui ressemble à un versement prévu. Proposé, jamais rattaché seul. */
+export interface RapprochementDeplacement {
+  deplacementId: string;
+  candidats: CandidatRapprochement[];
+  /** Seulement s'il n'y a AUCUNE hésitation (mêmes critères que pour un versement saisi à la main, K13). Sinon `null`. */
+  suggestion: string | null;
+}
+
+/** Ce que l'utilisateur décide pour un déplacement. */
+export type ChoixDeplacement =
+  | { genre: 'rattacher'; deplacementId: string; echeanceCle: string | null }
+  | { genre: 'garder'; deplacementId: string; couvertA: Centimes }
+  | { genre: 'annuler'; deplacementId: string; annule: boolean };

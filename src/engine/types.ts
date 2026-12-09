@@ -297,7 +297,7 @@ export interface ZeroConnu {
   motif: 'mois-non-concerne';
 }
 
-export type CodeIncoherence = 'K1' | 'K2' | 'K4' | 'K8' | 'K10' | 'K12' | 'K13' | 'K14' | 'K16' | 'K18';
+export type CodeIncoherence = 'K1' | 'K2' | 'K4' | 'K8' | 'K10' | 'K12' | 'K13' | 'K14' | 'K15' | 'K16' | 'K17' | 'K18';
 
 /**
  * Une incohérence trouvée à CHAQUE calcul (R19.8). Une période qui en porte une est « à vérifier » : le moteur ne donne
@@ -314,7 +314,12 @@ export type CodeIncoherence = 'K1' | 'K2' | 'K4' | 'K8' | 'K10' | 'K12' | 'K13' 
  *  - K8 *(temps 2B-1)* : un même ticket est rattaché à plusieurs dépenses ;
  *  - K14 *(temps 2B-1, R5.9)* : une dépense (ou une part de dépense) saisie à la main, d'une catégorie de charge, ressemble à une
  *    échéance de cette charge restée libre : le même argent risque d'être compté deux fois (comme K13, côté dépenses) ;
+ *  - K15 *(temps 2B-2, R6.3)* : un déplacement du reste libre vers l'épargne ressemble à un versement d'épargne prévu resté libre (même
+ *    contrôle que K13, vu depuis le déplacement) : le moteur propose, ne rattache jamais seul ;
  *  - K16 *(temps 2B-1, R4.12)* : une catégorie est rattachée à deux budgets à la même date ; le moteur ne choisit jamais ;
+ *  - K17 *(temps 2B-2, R6.4)* : un déplacement sort d'un budget plus que ce que le budget contenait à sa date (après les dépenses du
+ *    jour) ; il est enregistré, jamais refusé, mais la période est « à vérifier » tant que l'utilisateur n'a pas corrigé la date,
+ *    annulé le déplacement ou dit « je garde » ;
  *  - K18 *(temps 2B-1, vérification du 9 décembre 2026)* : une charge ou un crédit SANS catégorie a une échéance libre dans une
  *    période où une dépense est comptée : le moteur ne peut pas vérifier que la dépense ne la double pas. Se taire compterait la même
  *    somme deux fois sans le dire ; l'utilisateur lève le doute en indiquant la catégorie de la charge.
@@ -399,8 +404,9 @@ export interface BilanPeriode {
   /** B : budgets réservés (donnés par l'appelant, ou somme des dotations de la période au temps 2B-1). */
   budgetsReserves: Centimes;
   /**
-   * Temps 2B-1 seulement (absent au temps 2A) : ce que le reste libre paie en plus des dotations : dépenses hors budget et
-   * dépassements de budget (R4.4, R4.5). Le reste libre est alors R − C − S − B − cette somme.
+   * Temps 2B seulement (absent au temps 2A) : ce que le reste libre paie en plus des dotations : dépenses hors budget et
+   * dépassements de budget (R4.4, R4.5), plus, au temps 2B-2, le solde de ses déplacements (reste libre → budget : en plus ;
+   * budget ou épargne → reste libre : en moins). Le reste libre est alors R − C − S − B − cette somme.
    */
   depensesSurResteLibre?: Centimes;
   /**
