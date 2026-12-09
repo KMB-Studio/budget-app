@@ -5,7 +5,7 @@
 ## 1. Ce que tu peux vérifier sans rien installer
 
 - Sur la page de la pull request, le contrôle **« Contrôles, tests et construction »** doit être **vert** (types, contrôle des données personnelles, tous les tests, construction, essais en navigateur).
-- **Les 479 tests existants sont conservés, sans aucune modification** ; **137 tests** s'y ajoutent (**616** au total) : 108 pour le lot, 29 après la vérification du 9 décembre 2026. Huit fichiers nouveaux dans `tests/unit/moteur/` : `budgets-scenarios-base`, `budgets-scenarios-nouveaux`, `budgets-methodes-et-dates`, `budgets-proprietes`, `budgets-defauts-volontaires`, `budgets-garde-fous`, `budgets-verifications-cloture` et l'aide `aides-budgets`.
+- **Les 479 tests existants sont conservés, sans aucune modification** ; **139 tests** s'y ajoutent (**618** au total) : 108 pour le lot, 31 après la vérification du 9 décembre 2026 (dont 2 tests de bornes pour R5.9 : 366 / 367 jours et 45 / 46 jours). Huit fichiers nouveaux dans `tests/unit/moteur/` : `budgets-scenarios-base`, `budgets-scenarios-nouveaux`, `budgets-methodes-et-dates`, `budgets-proprietes`, `budgets-defauts-volontaires`, `budgets-garde-fous`, `budgets-verifications-cloture` et l'aide `aides-budgets`.
 
 ## 2. Les 19 scénarios du lot reproduisent tes chiffres
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ajouterJours, appliquerChoixDepenses, type FaitsBudgets, type FaitsMoteur, type RegleRecurrente } from '../../../src/engine/index';
-import { E, faits, mensuelle } from './aides';
+import { E, faits, mensuelle, regle } from './aides';
 import { bilanDu, budget, budgetsJeuDeDepart, calculerB, depense, faitsJeuDeDepart, ligneDe, reglesJeuDeDepart, verifierInvariantsBudgets } from './aides-budgets';
 
 // Temps 2B-1, vérification du 9 décembre 2026 avant la clôture du lot, trois questions du propriétaire :
@@ -397,3 +397,36 @@ describe('2B-1 — conditions du propriétaire du 9 décembre 2026 : K18 sans bl
     expect(civil.every((p) => !p.periodeProvisoire)).toBe(true);
   });
 });
+
+describe('2B-1 — R5.9 harmonisée le 9 décembre 2026 : détection jusqu\'à 366 jours, proposition sans suggestion au-delà de 45 jours', () => {
+  // Une seule échéance libre (la taxe du 1er juin 2027) : la distance à la dépense est donc exactement celle qu'on teste.
+  const taxe = { ...regle('taxe', 'charge', 'Taxe', E('94,00'), { type: 'annuelle', ancrage: '2026-06-01' }), categorie: 'taxe', debut: '2027-06-01' };
+  const f = faits({ regles: [mensuelle('salaire', 'revenu', 'Salaire', E('3 500,00'), 28), taxe], debutSuivi: '2026-05-01' });
+  const options = { jusquau: '2027-06-30', aujourdhui: '2027-06-30' };
+
+  it('à 366 jours : proposée, éloignée, JAMAIS suggérée, période « à vérifier » ; à 367 jours : plus aucune proposition (point de vigilance n°2)', () => {
+    const a366: FaitsBudgets = { budgets: [], depenses: [depense('d', '2026-05-31', E('94,10'), 'taxe')] };
+    const r366 = calculerB(f, a366, options);
+    expect(r366.rapprochementsDepenses).toHaveLength(1);
+    expect(r366.rapprochementsDepenses[0]?.candidats[0]).toMatchObject({ cle: 'taxe@2027-06-01', ecartEnJours: 366, eloigne: true });
+    expect(r366.rapprochementsDepenses[0]?.suggestion).toBeNull();
+    expect(bilanDu(r366, '2026-05-01').resteLibre).toBeNull();
+    sain(f, a366, r366);
+
+    const a367: FaitsBudgets = { budgets: [], depenses: [depense('d', '2026-05-30', E('94,10'), 'taxe')] };
+    const r367 = calculerB(f, a367, options);
+    expect(r367.rapprochementsDepenses).toEqual([]);
+  });
+
+  it('à 45 jours et à 46 jours : la suggestion est refusée dès que l\'écart de dates dépasse 15 jours, et l\'échéance n\'est « éloignée » qu\'au-delà de 45 jours', () => {
+    const a45: FaitsBudgets = { budgets: [], depenses: [depense('d', '2027-04-17', E('94,10'), 'taxe')] };
+    const r45 = calculerB(f, a45, options);
+    expect(r45.rapprochementsDepenses[0]?.candidats[0]).toMatchObject({ ecartEnJours: 45, eloigne: false });
+    expect(r45.rapprochementsDepenses[0]?.suggestion).toBeNull();
+    const a46: FaitsBudgets = { budgets: [], depenses: [depense('d', '2027-04-16', E('94,10'), 'taxe')] };
+    const r46 = calculerB(f, a46, options);
+    expect(r46.rapprochementsDepenses[0]?.candidats[0]).toMatchObject({ ecartEnJours: 46, eloigne: true });
+    expect(r46.rapprochementsDepenses[0]?.suggestion).toBeNull();
+  });
+});
+
