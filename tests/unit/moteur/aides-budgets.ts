@@ -18,9 +18,28 @@ import {
 } from '../../../src/engine/index';
 import { E, faits, jeuCommun } from './aides';
 
-/** Le jeu de départ commun, avec la catégorie « énergie » sur EDF (pour K14). */
+/**
+ * Les catégories des charges du jeu de départ commun. Depuis la vérification du 9 décembre 2026, une charge SANS catégorie rend la
+ * période « à vérifier » dès qu'une dépense y est comptée (K18) : chaque charge et chaque crédit porte donc sa catégorie, comme le
+ * fera l'écran de création d'une charge. Seule « énergie » (EDF) est celle des dépenses des scénarios (K14).
+ */
+export const CATEGORIES_DES_CHARGES: Record<string, string> = {
+  loyer: 'logement',
+  'credit-voiture': 'credit',
+  edf: 'energie',
+  mutuelle: 'sante',
+  'assurance-auto': 'assurance',
+  internet: 'internet',
+  telephone: 'telephone',
+  cantine: 'cantine',
+};
+
+/** Le jeu de départ commun, avec une catégorie sur chaque charge (EDF : « énergie », pour K14). */
 export function reglesJeuDeDepart(): RegleRecurrente[] {
-  return jeuCommun().regles.map((r) => (r.id === 'edf' ? { ...r, categorie: 'energie' } : r));
+  return jeuCommun().regles.map((r) => {
+    const categorie = CATEGORIES_DES_CHARGES[r.id];
+    return categorie === undefined ? r : { ...r, categorie };
+  });
 }
 
 export function faitsJeuDeDepart(supplement: Partial<FaitsMoteur> = {}): FaitsMoteur {
@@ -96,7 +115,7 @@ export function confirmation(id: string, periodeDebut: DateCivile, jusquau: Date
 
 const MOTS_INTERDITS = [/en banque/i, /sur (votre|ton|le) compte/i, /solde bancaire/i, /argent présent/i];
 
-export function verifierInvariantsBudgets(_f: FaitsMoteur, b: FaitsBudgets, resultat: ResultatBudgets): string[] {
+export function verifierInvariantsBudgets(f: FaitsMoteur, b: FaitsBudgets, resultat: ResultatBudgets): string[] {
   const problemes: string[] = [];
   const periodes = resultat.periodes;
 
@@ -151,6 +170,23 @@ export function verifierInvariantsBudgets(_f: FaitsMoteur, b: FaitsBudgets, resu
     periodes.reduce((s, p) => s + p.budgets.depensesDansLesBudgets + p.budgets.depensesHorsBudget + p.budgets.depensesNonAttribuees, 0) + resultat.totalDepensesHorsPeriodes;
   if (totalVu !== totalAttendu) {
     problemes.push(`le total des dépenses est ${totalVu} au lieu de ${totalAttendu}`);
+  }
+
+  // Aucun double comptage silencieux (vérification du 9 décembre 2026) : jamais de reste libre quand une charge SANS catégorie, encore
+  // libre, partage sa période avec une dépense qui a une catégorie : le moteur ne peut pas vérifier qu'elle ne la double pas.
+  for (const bilan of periodes) {
+    if (bilan.resteLibre === null || !bilan.budgets.depenses.some((d) => d.categorie !== null && d.categorie !== '')) {
+      continue;
+    }
+    for (const ligne of bilan.lignes) {
+      if (ligne.origine !== 'echeance' || ligne.informative || ligne.regleId === null || ligne.versementIds.length > 0 || ligne.etat === 'non-verse') {
+        continue;
+      }
+      const regle = f.regles.find((r) => r.id === ligne.regleId);
+      if (regle !== undefined && (regle.nature === 'charge' || regle.nature === 'credit') && (regle.categorie ?? '') === '') {
+        problemes.push(`période ${bilan.periode.debut} : un reste libre est donné alors que la charge « ${regle.libelle} », sans catégorie et encore libre, partage la période d'une dépense (double comptage invisible)`);
+      }
+    }
   }
 
   // Les budgets, période après période.

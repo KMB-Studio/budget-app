@@ -33,7 +33,8 @@ revenus + cumulés entrants = charges + épargne + dépenses dans les budgets + 
 
 - **Hors du lot** : déplacements entre budgets, vers le reste libre ou l'épargne (K15, K17, S-216, S-219, S-223 avec déplacement, S-224 g) ; remboursements, bons, avoirs (K11) ; report du reste libre, provisions, soldes d'épargne, fiabilité « certaine » (2C).
 - **Les trois points de vigilance restent obligatoires** (`decisions.md`) : K14 ne voit rien au-delà de 15 % / 40 % d'écart ; rien n'est proposé au-delà de 366 jours ; tous les seuils sont **provisoires**.
-- Une règle de charge **sans catégorie** ne déclenche jamais K14.
+- Une charge ou un crédit **sans catégorie** rend K14 impossible : depuis la vérification du 9 décembre 2026, la période où elle a une échéance libre et où une dépense avec catégorie est comptée est « à vérifier » (**K18**), jamais d'un double comptage silencieux. Une **part sans catégorie** est comparée aux charges sur le montant et la date (45 jours, montant connu), sans jamais de suggestion.
 - K16 est levé dès qu'un chevauchement existe dans la période, même sans dépense dans la catégorie (choix prudent, provisoire).
-- De paie à paie, avant la première paie, le calcul des périodes ouvre déjà une période ; après réception, les dépenses d'avant la paie passent « à part » (voulu, à expliquer à l'écran).
+- De paie à paie, **tant qu'aucune paie n'est saisie**, le temps 2A ouvre une période **provisoire** au début du suivi (`periodeProvisoire: true`, fin seulement prévue) : les dépenses datées dedans y sont comptées. Dès que la paie est saisie, la première période commence à cette paie et les dépenses plus anciennes passent « à part », avec leur vraie date (à expliquer à l'écran). Une dépense ne crée, n'étend ni ne déplace jamais une période.
+- **Déficits** : un reste libre négatif est exact, non reporté (le report est le temps 2C) ; `null` veut dire « aucun reste libre » (doute non levé), jamais « déficit ».
 - Les instants des confirmations et des modifications sont des **faits** (AAAA-MM-JJTHH:MM:SSZ, heure universelle) : le moteur n'a pas d'horloge.

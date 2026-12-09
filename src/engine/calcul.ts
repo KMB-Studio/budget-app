@@ -688,7 +688,8 @@ export interface SaisieDepense {
   libelle: string;
   date: DateCivile;
   montant: Centimes;
-  categorie: string;
+  /** `null` : la part n'a pas de catégorie (le doute ne peut alors pas être écarté par la catégorie). */
+  categorie: string | null;
   /**
    * La dépense est datée avant la première période et l'utilisateur a choisi de la compter DANS la première période : pour la
    * comparer aux échéances, le moteur la place alors au début de cette période (sa vraie date n'est jamais modifiée ailleurs).
@@ -707,6 +708,11 @@ export interface ContexteExtension {
   anomalies: Anomalie[];
   /** Les dépenses proposées au rapprochement (K14), du plus proche au plus éloigné pour chacune. */
   rapprochementsDepenses: readonly RapprochementDepense[];
+  /**
+   * « De paie à paie » et AUCUNE réception du revenu principal : la première période n'est pas un cycle de paie, c'est la période
+   * provisoire que le temps 2A ouvre au début du suivi (R2.4, fin seulement prévue). Elle ne doit jamais être présentée comme un cycle réel.
+   */
+  premierePeriodeSansPaieRecue: boolean;
 }
 
 /**
@@ -740,11 +746,12 @@ export function calculerBilansAvecExtension(faits: FaitsMoteur, options: Options
   const { versements, rentrees, statuts, completude, distincts, anomalies } = verifierFaits(faits);
 
   const jusquauEtendu = ajouterJours(options.jusquau, JOURS_DE_PERIODE_SUPPLEMENTAIRE);
+  const receptionsParRegle = receptionsRevenuPrincipal(faits, versements);
   let toutes = genererPeriodes(
     {
       debutSuivi: faits.debutSuivi,
       reglagesPeriode: faits.reglagesPeriode,
-      receptionsParRegle: receptionsRevenuPrincipal(faits, versements),
+      receptionsParRegle,
     },
     jusquauEtendu,
     options.aujourdhui,
@@ -987,7 +994,16 @@ export function calculerBilansAvecExtension(faits: FaitsMoteur, options: Options
   }
 
   // 6 bis. (temps 2B) Les budgets et les dépenses : contrôles propres au temps 2B, et ce que le reste libre paie en plus.
-  const supplement = extension?.controler({ periodes, periodesConnues: toutes, incoherencesParPeriode, anomalies, rapprochementsDepenses });
+  const premierePeriodeSansPaieRecue =
+    premiere.type === 'paie-a-paie' && premiere.revenuPrincipalId !== null && (receptionsParRegle[premiere.revenuPrincipalId] ?? []).length === 0;
+  const supplement = extension?.controler({
+    periodes,
+    periodesConnues: toutes,
+    incoherencesParPeriode,
+    anomalies,
+    rapprochementsDepenses,
+    premierePeriodeSansPaieRecue,
+  });
   if (supplement !== undefined && supplement.surResteLibre.length !== periodes.length) {
     throw new ErreurMoteur('Une extension du calcul doit donner, pour chaque période, ce que le reste libre paie en plus.');
   }
@@ -1239,7 +1255,7 @@ interface SaisieACompare {
 function chercherCandidats(
   saisie: SaisieACompare,
   entrees: EntreesCandidats,
-  parametres: { rayon: number; regleAcceptee: (regleId: string) => boolean },
+  parametres: { rayon: number; regleAcceptee: (regleId: string) => boolean; montantConnuExige?: boolean },
 ): { candidats: CandidatRapprochement[]; suggestion: string | null } {
   const { echeancesParRegle, echeances, statuts, estLibre } = entrees;
   const candidats: CandidatRapprochement[] = [];
@@ -1275,7 +1291,13 @@ function chercherCandidats(
       const statut = statuts.get(echeance.cle);
       const attendu = statut !== undefined && statut.montant !== undefined ? statut.montant : echeance.montantPrevu;
       const precision = statut?.precision ?? echeance.precision;
-      if (attendu !== null) {
+      if (attendu === null) {
+        // Un prévu inconnu laisse le doute entier, sauf quand rien d'autre ne rapproche les deux (catégorie manquante) : sans montant,
+        // le calcul de la période est de toute façon incomplet (aucun reste libre).
+        if (parametres.montantConnuExige === true) {
+          continue;
+        }
+      } else {
         const tolerance = precision === 'approximatif' ? TOLERANCE_MONTANT_APPROXIMATIF_EN_POURCENT : TOLERANCE_MONTANT_EXACT_EN_POURCENT;
         if (!proche(saisie.montant, attendu, tolerance)) {
           continue;
@@ -1408,19 +1430,29 @@ function chercherSaisiesSansRattachement(contexte: ContexteSaisies): Rapprocheme
 /**
  * Les dépenses saisies à la main (ou leurs parts, une par catégorie) qui ressemblent à une charge attendue encore libre (K14, R5.9).
  * Comme K13, côté dépenses : même nature (une charge), même seuils de montant (15 % si le prévu est exact, 40 % s'il est approximatif ;
- * prévu inconnu : le doute demeure), échéance libre de la MÊME catégorie. Écart de date : une échéance à plus de 45 jours (jusqu'à
- * 366) est proposée mais jamais suggérée (R5.9.4). Une règle sans catégorie ne déclenche jamais K14. Le moteur propose, il ne
- * rattache jamais seul : l'utilisateur rattache la part, ou confirme qu'elle est distincte (`elementsDistincts`).
+ * prévu inconnu : le doute demeure).
+ *  - Catégorie connue des DEUX côtés et identique : échéance libre jusqu'à 366 jours ; au-delà de 45 jours elle est proposée mais
+ *    jamais suggérée (R5.9.4). Deux catégories connues et différentes : aucune alerte (R5.9.5).
+ *  - Part SANS catégorie : rien ne permet d'écarter le doute par la catégorie. Elle est comparée à toutes les charges sur le montant
+ *    et la date seulement (mêmes seuils de montant, 45 jours au plus, montant prévu connu) et n'est jamais suggérée.
+ *  - Charge SANS catégorie (K18) : le moteur ne peut pas vérifier qu'une dépense saisie ne la double pas, et se taire compterait la
+ *    même somme deux fois sans le dire. Comparer les seuls montants proposerait une dépense sur deux (un plein de courses de 240 €
+ *    ressemble à un crédit de 250 €) : la période où cette charge a une échéance libre ET où une dépense est comptée est donc « à
+ *    vérifier » (aucun reste libre) tant que la charge n'a pas de catégorie. C'est le prérequis, à la création de chaque charge.
+ * Le moteur propose, il ne rattache jamais seul : l'utilisateur rattache la part, ou confirme qu'elle est distincte (`elementsDistincts`).
  */
 function chercherDepensesRessemblantes(contexte: ContexteSaisies, saisies: readonly SaisieDepense[]): RapprochementDepense[] {
   const { faits, distincts, statuts, echeances, versementsParCle, periodes, periodeParCle, anomalies, incoherencesParPeriode } = contexte;
   const entrees = preparerRechercheDeCandidats(echeances, statuts, versementsParCle);
   const reglesParId = new Map(faits.regles.map((r) => [r.id, r] as const));
+  const categorieDeLaRegle = (regleId: string): string | null => {
+    const categorie = reglesParId.get(regleId)?.categorie;
+    return categorie === undefined || categorie === null || categorie === '' ? null : categorie;
+  };
   const resultat: RapprochementDepense[] = [];
+  // Les périodes où une dépense AVEC catégorie est comptée (une charge sans catégorie y est invérifiable, K18).
+  const periodesAvecDepenseCategorisee = new Set<number>();
   for (const saisie of saisies) {
-    if (distincts.has(saisie.reference)) {
-      continue;
-    }
     // Une dépense datée AVANT la première période n'est comptée dans aucune période (sauf choix de l'utilisateur de la compter dans
     // la première) : aucun double comptage possible.
     const premiere = periodes[0];
@@ -1430,21 +1462,31 @@ function chercherDepensesRessemblantes(contexte: ContexteSaisies, saisies: reado
     if (indexSaisie < 0 && (premiere === undefined || comparerDates(dateDeComptage, premiere.debut) < 0)) {
       continue;
     }
-    const { candidats, suggestion } = chercherCandidats(
-      { date: dateDeComptage, montant: saisie.montant, nature: 'charge', personne: null },
-      entrees,
-      { rayon: DISTANCE_MAXIMALE_RAPPROCHEMENT, regleAcceptee: (regleId) => reglesParId.get(regleId)?.categorie === saisie.categorie },
-    );
+    const sansCategorie = saisie.categorie === null || saisie.categorie === '';
+    if (indexSaisie >= 0 && !sansCategorie) {
+      periodesAvecDepenseCategorisee.add(indexSaisie);
+    }
+    if (distincts.has(saisie.reference)) {
+      continue;
+    }
+    const aComparer = { date: dateDeComptage, montant: saisie.montant, nature: 'charge' as const, personne: null };
+    const { candidats, suggestion } = sansCategorie
+      ? {
+          // Part sans catégorie : le montant et la date seulement, jamais de suggestion.
+          candidats: chercherCandidats(aComparer, entrees, { rayon: RAYON_SAISIE_SANS_RATTACHEMENT, montantConnuExige: true, regleAcceptee: () => true }).candidats,
+          suggestion: null,
+        }
+      : chercherCandidats(aComparer, entrees, { rayon: DISTANCE_MAXIMALE_RAPPROCHEMENT, regleAcceptee: (regleId) => categorieDeLaRegle(regleId) === saisie.categorie });
     if (candidats.length === 0) {
       continue;
     }
-    resultat.push({ reference: saisie.reference, candidats, suggestion });
+    resultat.push({ reference: saisie.reference, candidats, suggestion, categorieComparee: !sansCategorie });
     const premier = candidats[0];
     const regleDuPremier = premier === undefined ? undefined : reglesParId.get(premier.regleId);
     const objet = `La dépense « ${saisie.libelle} » (${saisie.reference})`;
     anomalies.push({
       code: 'depense-a-rapprocher',
-      message: `${objet} du ${libelleDate(saisie.date)} ressemble à ${candidats.length === 1 ? 'une échéance attendue' : 'des échéances attendues'} de la même catégorie : à rattacher, ou à confirmer comme distincte.`,
+      message: `${objet} du ${libelleDate(saisie.date)} ressemble à ${candidats.length === 1 ? 'une échéance attendue' : 'des échéances attendues'}${sansCategorie ? ' (cette dépense n\'a pas de catégorie : seuls le montant et la date ont pu être comparés)' : ' de la même catégorie'} : à rattacher, ou à confirmer comme distincte.`,
     });
     const touchees = new Set<number>(indexSaisie >= 0 ? [indexSaisie] : []);
     for (const candidat of candidats) {
@@ -1457,7 +1499,41 @@ function chercherDepensesRessemblantes(contexte: ContexteSaisies, saisies: reado
       incoherencesParPeriode[index]?.push({
         code: 'K14',
         message: `${objet} du ${libelleDate(saisie.date)} ressemble à l'échéance attendue de « ${regleDuPremier?.libelle ?? premier?.regleId ?? ''} » (${libelleDate(premier?.dateNominale ?? saisie.date)}) : le même argent risque d'être compté deux fois. Rattachez-la à cette échéance, ou confirmez qu'elle est distincte.`,
-        donnees: { reference: saisie.reference, type: 'depense', candidats: candidats.length },
+        donnees: { reference: saisie.reference, type: 'depense', candidats: candidats.length, categorieComparee: !sansCategorie },
+      });
+    }
+  }
+
+  // K18 : une charge sans catégorie dont une échéance libre tombe dans une période où une dépense est comptée.
+  const signalees = new Set<string>();
+  for (const [regleId, liste] of entrees.echeancesParRegle) {
+    const regle = reglesParId.get(regleId);
+    const premiere = liste[0];
+    if (
+      regle === undefined ||
+      regle.informative === true ||
+      premiere === undefined ||
+      familleDeNature(premiere.nature) !== 'charge' ||
+      categorieDeLaRegle(regleId) !== null
+    ) {
+      continue;
+    }
+    for (const echeance of liste) {
+      const index = periodeParCle.get(echeance.cle);
+      if (index === undefined || !periodesAvecDepenseCategorisee.has(index) || !entrees.estLibre(echeance)) {
+        continue;
+      }
+      if (!signalees.has(regleId)) {
+        signalees.add(regleId);
+        anomalies.push({
+          code: 'charge-sans-categorie',
+          message: `La charge « ${regle.libelle} » n'a pas de catégorie : l'application ne peut pas vérifier qu'une dépense saisie ne la double pas. Indiquez sa catégorie.`,
+        });
+      }
+      incoherencesParPeriode[index]?.push({
+        code: 'K18',
+        message: `La charge « ${regle.libelle} » (échéance du ${libelleDate(echeance.dateNominale)}) n'a pas de catégorie, alors que des dépenses sont saisies dans cette période : le même argent risque d'être compté deux fois sans qu'on puisse le voir. Indiquez la catégorie de cette charge.`,
+        donnees: { regleId, cle: echeance.cle },
       });
     }
   }

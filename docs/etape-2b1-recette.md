@@ -5,7 +5,7 @@
 ## 1. Ce que tu peux vérifier sans rien installer
 
 - Sur la page de la pull request, le contrôle **« Contrôles, tests et construction »** doit être **vert** (types, contrôle des données personnelles, tous les tests, construction, essais en navigateur).
-- **Les 479 tests existants sont conservés, sans aucune modification** ; **108 tests** s'y ajoutent (**587** au total). Sept fichiers nouveaux dans `tests/unit/moteur/` : `budgets-scenarios-base`, `budgets-scenarios-nouveaux`, `budgets-methodes-et-dates`, `budgets-proprietes`, `budgets-defauts-volontaires`, `budgets-garde-fous` et l'aide `aides-budgets`.
+- **Les 479 tests existants sont conservés, sans aucune modification** ; **129 tests** s'y ajoutent (**608** au total) : 108 pour le lot, 21 après la vérification du 9 décembre 2026. Huit fichiers nouveaux dans `tests/unit/moteur/` : `budgets-scenarios-base`, `budgets-scenarios-nouveaux`, `budgets-methodes-et-dates`, `budgets-proprietes`, `budgets-defauts-volontaires`, `budgets-garde-fous`, `budgets-verifications-cloture` et l'aide `aides-budgets`.
 
 ## 2. Les 19 scénarios du lot reproduisent tes chiffres
 
@@ -37,13 +37,20 @@
 
 - **20 000 situations tirées au hasard** (graine fixe) : aucune dépense perdue ni comptée deux fois, aucun montant négatif, le non confirmé jamais plus grand que le cumulé, le cumulé d'une période est le restant de la précédente, l'équation de conservation vraie au centime. Les tirages **exercent vraiment** dépassements, non confirmé, dépenses à part, K14, K16 et doublons (le test échoue sinon).
 - **Six propriétés de plus** : l'ordre des faits est indifférent ; le résultat d'une période ne dépend pas de la durée demandée ; les confirmations ne changent **jamais** le total, le reste libre, les dépassements ni les restants ; tout confirmer remet le non confirmé à zéro ; un changement de budgets ne touche pas les périodes closes ; compter une dépense dans la première période est réversible.
-- **Les tests savent échouer** : **25 défauts fabriqués exprès** (dépense perdue ou doublée, centime perdu, date modifiée, restant négatif, dépassement non payé, somme non confirmée présentée comme sûre, « en banque », fiabilité « certain »…) sont tous **détectés**.
+- **Les tests savent échouer** : **26 défauts fabriqués exprès** (dépense perdue ou doublée, centime perdu, date modifiée, restant négatif, dépassement non payé, somme non confirmée présentée comme sûre, « en banque », fiabilité « certain »…) sont tous **détectés**.
 - **Des faits invalides sont refusés** avec un message clair (dotation négative, part nulle, date impossible, instant invalide, ticket inconnu, champ inconnu, date d'effet au milieu d'une période…).
 
 ## 5. Ce que ces tests ne prouvent pas
 
 - Les chiffres viennent de **tes documents** ; la cohérence de ces chiffres avec **de vraies saisies** n'est pas prouvée.
 - **Les trois points de vigilance restent obligatoires** : K14 ne voit rien au-delà de 15 % / 40 % d'écart ; rien n'est proposé au-delà de 366 jours ; **tous les seuils sont provisoires**, à vérifier sur de **vraies saisies** avant tout raccordement.
-- Une règle de charge **sans catégorie** ne déclenche jamais K14 ; K16 est levé dès qu'un chevauchement existe, même sans dépense.
-- De paie à paie, avant la première paie, une période est déjà ouverte ; une fois la paie reçue, les dépenses d'avant passent « à part » : à expliquer à l'écran.
+- Une charge **sans catégorie** rend la période « à vérifier » (K18) dès qu'une dépense avec catégorie y est comptée : **à confirmer** par toi (voir `decisions.md`, 9 décembre) ; K16 est levé dès qu'un chevauchement existe, même sans dépense.
+- De paie à paie, **tant qu'aucune paie n'est saisie**, une période **provisoire** (marquée `periodeProvisoire`) est ouverte par le temps 2A et y compte les dépenses ; une fois la paie saisie, les dépenses d'avant passent « à part » avec leur vraie date : à expliquer à l'écran.
+- Le report du déficit (S-50, S-54) est le temps 2C : au 2B-1, un reste libre négatif reste dans sa période.
 - Aucun écran, aucun texte final, aucune interface : ce sera l'étape 3.
+
+## 6. Vérification du 9 décembre 2026 (avant clôture) — `budgets-verifications-cloture`
+
+- **A. Avant la première paie** : 300 dates de dépense tirées avant, dans et après les périodes, avec ou sans le choix « première période », dans quatre configurations (mois civil, jour choisi, paie à paie sans paie saisie, paie à paie avec paie saisie) : **jamais une période de plus, de moins, étendue ou déplacée** ; la vraie date est toujours conservée.
+- **B. Charges sans catégorie** : le trou existait (aucune alerte) ; les tests **échouent sur l'ancien moteur et passent sur le nouveau** (6 tests rouges avant correction). Un contrôle indépendant (`verifierInvariantsBudgets`) vérifie après **chaque** calcul des 20 000 tirages qu'aucun reste libre n'est donné dans ce cas.
+- **C. Déficits** : reste libre négatif exact (− 77,68 €, − 97,68 €, − 171,78 €, − 267,68 €), équation vraie au centime, restants de budgets jamais négatifs, causes lisibles, aucun report automatique, `null` jamais confondu avec un déficit ; les tirages au hasard contiennent des restes libres négatifs (le test échoue sinon).

@@ -179,6 +179,9 @@ describe('2B-1 — des milliers de situations tirées au hasard : les invariants
     let avecK14 = 0;
     let avecK16 = 0;
     let avecDoublons = 0;
+    let avecResteLibreNegatif = 0;
+    let avecK18 = 0;
+    let avecPeriodeProvisoire = 0;
     for (let graine = 1; graine <= NOMBRE; graine += 1) {
       const t = tirage(graine);
       const resultat = calculerOuNull(t.f, t.b, t.options);
@@ -195,10 +198,13 @@ describe('2B-1 — des milliers de situations tirées au hasard : les invariants
       avecK14 += resultat.rapprochementsDepenses.length > 0 ? 1 : 0;
       avecK16 += resultat.periodes.some((p) => p.incoherences.some((k) => k.code === 'K16')) ? 1 : 0;
       avecDoublons += resultat.doublons.length > 0 ? 1 : 0;
+      avecResteLibreNegatif += resultat.periodes.some((p) => p.resteLibre !== null && p.resteLibre < 0) ? 1 : 0;
+      avecK18 += resultat.periodes.some((p) => p.incoherences.some((k) => k.code === 'K18')) ? 1 : 0;
+      avecPeriodeProvisoire += resultat.periodes.some((p) => p.periodeProvisoire) ? 1 : 0;
     }
     // Les tirages doivent vraiment exercer tout ce qu'on prétend vérifier (sinon le test ne prouverait rien).
     expect(refusees, 'trop de situations refusées').toBeLessThan(NOMBRE * 0.05);
-    for (const [nom, n] of Object.entries({ avecResteLibre, avecDepassement, avecNonConfirme, avecAPart, avecK14, avecK16, avecDoublons })) {
+    for (const [nom, n] of Object.entries({ avecResteLibre, avecDepassement, avecNonConfirme, avecAPart, avecK14, avecK16, avecDoublons, avecResteLibreNegatif, avecK18, avecPeriodeProvisoire })) {
       expect(n, `les tirages ne couvrent pas « ${nom} »`).toBeGreaterThan(NOMBRE / 400);
     }
     expect(calculees).toBeGreaterThan(NOMBRE * 0.9);

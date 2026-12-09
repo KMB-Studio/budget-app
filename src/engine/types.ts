@@ -58,7 +58,8 @@ export interface RegleRecurrente {
   informative?: boolean;
   /**
    * Catégorie de la charge (« énergie », « assurance »…), facultative. Temps 2B-1 : sert seulement à reconnaître une dépense saisie à
-   * la main qui ressemble à cette charge (K14). Une règle sans catégorie ne déclenche jamais K14 : le moteur ne devine pas la catégorie.
+   * la main qui ressemble à cette charge (K14). Sans catégorie, le moteur ne devine rien : il compare alors le montant et la date
+   * seulement (45 jours, montant prévu connu) et ne suggère jamais, pour ne pas compter deux fois sans le dire.
    */
   categorie?: string | null;
   /** Aucune échéance avant cette date. */
@@ -275,6 +276,7 @@ export interface Anomalie {
     | 'versement-a-rapprocher'
     | 'saisie-a-rapprocher'
     | 'depense-a-rapprocher'
+    | 'charge-sans-categorie'
     | 'echeance-hors-periodes';
   message: string;
   versementId?: string;
@@ -295,7 +297,7 @@ export interface ZeroConnu {
   motif: 'mois-non-concerne';
 }
 
-export type CodeIncoherence = 'K1' | 'K2' | 'K4' | 'K8' | 'K10' | 'K12' | 'K13' | 'K14' | 'K16';
+export type CodeIncoherence = 'K1' | 'K2' | 'K4' | 'K8' | 'K10' | 'K12' | 'K13' | 'K14' | 'K16' | 'K18';
 
 /**
  * Une incohérence trouvée à CHAQUE calcul (R19.8). Une période qui en porte une est « à vérifier » : le moteur ne donne
@@ -312,7 +314,10 @@ export type CodeIncoherence = 'K1' | 'K2' | 'K4' | 'K8' | 'K10' | 'K12' | 'K13' 
  *  - K8 *(temps 2B-1)* : un même ticket est rattaché à plusieurs dépenses ;
  *  - K14 *(temps 2B-1, R5.9)* : une dépense (ou une part de dépense) saisie à la main, d'une catégorie de charge, ressemble à une
  *    échéance de cette charge restée libre : le même argent risque d'être compté deux fois (comme K13, côté dépenses) ;
- *  - K16 *(temps 2B-1, R4.12)* : une catégorie est rattachée à deux budgets à la même date ; le moteur ne choisit jamais.
+ *  - K16 *(temps 2B-1, R4.12)* : une catégorie est rattachée à deux budgets à la même date ; le moteur ne choisit jamais ;
+ *  - K18 *(temps 2B-1, vérification du 9 décembre 2026)* : une charge ou un crédit SANS catégorie a une échéance libre dans une
+ *    période où une dépense est comptée : le moteur ne peut pas vérifier que la dépense ne la double pas. Se taire compterait la même
+ *    somme deux fois sans le dire ; l'utilisateur lève le doute en indiquant la catégorie de la charge.
  */
 export interface Incoherence {
   code: CodeIncoherence;
@@ -365,15 +370,21 @@ export interface Rapprochement {
 
 /**
  * Temps 2B-1 (K14) : une dépense, ou UNE PART d'une dépense ventilée, saisie à la main, qui ressemble à une échéance attendue encore
- * libre de la même catégorie. Même principe que `Rapprochement` (le moteur propose, ne rattache jamais seul), côté dépenses.
+ * libre : de la même catégorie, ou dont la catégorie manque d'un côté (elle n'a alors pas pu être comparée). Même principe que
+ * `Rapprochement` (le moteur propose, ne rattache jamais seul), côté dépenses.
  */
 export interface RapprochementDepense {
   /** Référence de la part de dépense (identifiant de la dépense si elle n'a qu'une part, sinon « dépense#numéro »). */
   reference: string;
   /** Du plus proche au plus éloigné ; `eloigne` : à plus de 45 jours (jusqu'à 366), proposé mais jamais suggéré. */
   candidats: CandidatRapprochement[];
-  /** Seulement s'il n'y a AUCUNE hésitation (une seule règle, 15 jours et 5 % au plus). Sinon `null`. */
+  /** Seulement s'il n'y a AUCUNE hésitation (une seule règle, 15 jours et 5 % au plus, catégorie comparée). Sinon `null`. */
   suggestion: string | null;
+  /**
+   * `false` : la catégorie manque (charge sans catégorie, ou part sans catégorie) pour au moins un candidat ; le rapprochement s'est
+   * fait sur le montant et la date seulement (45 jours au plus), jamais de suggestion.
+   */
+  categorieComparee: boolean;
 }
 
 export interface BilanPeriode {

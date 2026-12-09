@@ -717,7 +717,7 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
       continue;
     }
     for (const part of depense.parts) {
-      if (part.echeanceCle === null && part.categorie !== null) {
+      if (part.echeanceCle === null) {
         saisies.push({ reference: part.reference, libelle: depense.libelle, date: depense.dateComptee, montant: part.montant, categorie: part.categorie });
         dateDesSaisies.set(part.reference, depense.compterDansLaPremierePeriode);
       }
@@ -725,7 +725,10 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
   }
 
   const dotationsParDebut = new Map<string, Centimes>();
-  const garde: { modele?: Modele; rapprochementsDepenses: ResultatBudgets['rapprochementsDepenses'] } = { rapprochementsDepenses: [] };
+  const garde: { modele?: Modele; rapprochementsDepenses: ResultatBudgets['rapprochementsDepenses']; premierePeriodeSansPaieRecue: boolean } = {
+    rapprochementsDepenses: [],
+    premierePeriodeSansPaieRecue: false,
+  };
   const extension: ExtensionCalcul = {
     saisiesDepenses: saisies.map((s) =>
       dateDesSaisies.get(s.reference) === true ? { ...s, dansLaPremierePeriode: true } : s,
@@ -734,6 +737,7 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
       const construit = construireModele(contexte, budgets, depenses, confirmations, dotationsParDebut);
       garde.modele = construit;
       garde.rapprochementsDepenses = [...contexte.rapprochementsDepenses];
+      garde.premierePeriodeSansPaieRecue = contexte.premierePeriodeSansPaieRecue;
       return {
         surResteLibre: construit.periodes.map((p) => p.depensesHorsBudget + p.depassements),
       };
@@ -774,7 +778,7 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
       equation,
       natures: NATURES_DES_MONTANTS,
     };
-    return { ...bilan, budgets: budgetsPeriode };
+    return { ...bilan, periodeProvisoire: index === 0 && garde.premierePeriodeSansPaieRecue, budgets: budgetsPeriode };
   });
 
   // Aucune période (de paie à paie avant la première paie) : toutes les dépenses sont « avant le début du suivi ».

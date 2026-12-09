@@ -112,11 +112,11 @@ describe('2B-1 — des faits invalides sont refusés avec un message clair', () 
     expect(JSON.stringify([f, b])).toBe(avant);
   });
 
-  it('une règle sans catégorie ne déclenche jamais K14 (le moteur ne devine pas la catégorie) : limite connue, écrite', () => {
+  it('une règle sans catégorie ne fait plus passer un double comptage en silence : la période est « à vérifier » (K18), plus aucun reste libre trompeur (vérification du 9 décembre 2026)', () => {
     const sansCategorie = faits({ regles: [mensuelle('edf', 'charge', 'EDF', E('90,00'), 12), mensuelle('salaire', 'revenu', 'Salaire', E('3 500,00'), 28)] });
     const b: FaitsBudgets = { budgets: [], depenses: [depense('d', '2027-03-14', E('94,10'), 'energie')] };
     const r = calculerB(sansCategorie, b);
-    expect(r.rapprochementsDepenses).toEqual([]);
-    expect(bilanDu(r, '2027-03-01').resteLibre).not.toBeNull();
+    expect(bilanDu(r, '2027-03-01').incoherences.map((k) => k.code)).toContain('K18');
+    expect(bilanDu(r, '2027-03-01').resteLibre).toBeNull();
   });
 });

@@ -121,4 +121,18 @@ describe('2B-1 — les contrôles détectent les défauts volontaires', () => {
       expect(verifierInvariantsBudgets(f, b, fautif).length, `le défaut « ${nom} » n'a pas été détecté`).toBeGreaterThan(0);
     });
   }
+
+  it('détecté : un reste libre donné alors qu\'une charge sans catégorie, encore libre, partage la période d\'une dépense (double comptage invisible)', () => {
+    const f = { ...faitsJeuDeDepart(), regles: faitsJeuDeDepart().regles.map((r) => (r.id === 'edf' ? { ...r, categorie: null } : r)) };
+    const b: FaitsBudgets = { budgets: budgetsJeuDeDepart(), depenses: [depense('d-edf', '2027-03-14', E('94,10'), 'energie')] };
+    const sain = calculerB(f, b);
+    expect(verifierInvariantsBudgets(f, b, sain)).toEqual([]);
+    const mars = sain.periodes.find((p) => p.periode.debut === '2027-03-01')!;
+    expect(mars.resteLibre).toBeNull();
+    const fautif = copie(sain);
+    const marsFautif = fautif.periodes.find((p) => p.periode.debut === '2027-03-01')!;
+    marsFautif.incoherences = marsFautif.incoherences.filter((k) => k.code !== 'K18');
+    marsFautif.resteLibre = E('228,22');
+    expect(verifierInvariantsBudgets(f, b, fautif).join(' ')).toMatch(/double comptage invisible/);
+  });
 });

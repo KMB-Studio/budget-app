@@ -182,6 +182,13 @@ export interface BudgetsPeriode {
 }
 
 export interface BilanPeriodeBudgets extends BilanPeriode {
+  /**
+   * « De paie à paie » et aucune paie reçue : cette période est la période PROVISOIRE que le calcul ouvre au début du suivi (fin
+   * seulement prévue, R2.4). Ce n'est pas un cycle de paie : un écran ne la présente jamais comme tel. Les dépenses datées dedans y
+   * sont comptées (le reste libre n'est jamais trop optimiste) ; dès que la première paie est saisie, la première période commence à
+   * cette paie et les dépenses plus anciennes passent « avant le début du suivi », avec leur vraie date.
+   */
+  periodeProvisoire: boolean;
   budgets: BudgetsPeriode;
 }
 
