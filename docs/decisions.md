@@ -298,6 +298,14 @@ Détail du moteur : `docs/moteur-etape-2b2.md` ; fiche de relecture : `docs/etap
 
 Détail du moteur : `docs/moteur-etape-2b3.md` ; fiche de relecture : `docs/etape-2b3-recette.md`. Le moteur reste **pur et non branché**.
 
+## Étape 2, temps 2B, lot 2B-4 — chaîne complète et preuves finales (10 décembre 2026)
+
+**Décisions du propriétaire du 10 décembre 2026 (16 h 42 et 17 h 01 UTC)** : cahier V1.24 et résultats du lot 2B-3 validés, **correction de M10 validée**, **ordre du même jour validé : dépenses, déplacements, remboursements** ; cahier V1.25 validé ; pull request n°16 fusionnée, `main` vert ; **lot 2B-3 clos officiellement ; lot 2B-4 autorisé SEUL** (vérifications) : rejeu des 42 scénarios et des 3 cas particuliers, chaînes complexes de déplacements, revue de la limite de six déplacements avec mesures sur téléphone, remboursements partiels et successifs, déplacements intermédiaires, confirmations, conservation de l'origine des sommes non confirmées, jamais de déficit masqué ni d'opération modifiée, un million de situations ; 865 tests, six points de vigilance et toutes les exigences conservés ; méthode « tests avant programmation » ; **rien n'est fusionné à sa place ; le temps 2C n'est pas commencé**.
+
+- **Résultat** : aucun défaut du moteur trouvé, `src/` inchangé ; 63 tests ajoutés (928 au total) ; quatre défauts introduits exprès dans le moteur sont détectés ; détail et limites dans `docs/etape-2b4-recette.md`.
+- **Limite de six déplacements le même jour** : toujours **provisoire**. Pire cas mesuré (médiane) : 6 → 1,0 ms (Node, serveur), 7 → 4,1 ms, 8 → 30 ms, 9 → 272 ms, 10 → 3,5 s ; avec processeur ralenti ×4 dans Chromium : 7,6 ms, 32 ms, 217 ms, 1,8 s, 17,8 s. **Aucune mesure sur un vrai téléphone** (page de mesure fournie). Au-delà de six, l'ordre glouton ne masque jamais un déficit (prouvé jusqu'à 9) mais donne parfois une alerte inutile (≈ 1,6 % à 7, 0,4 % à 8). **Options pour le propriétaire** : A garder six (recommandé), B sept, C huit, seulement après une mesure sur un vrai téléphone ; **décision écrite attendue**.
+- **Points de vigilance** : les **six** restent obligatoires avant tout raccordement ; aucun n'est levé.
+
 ## Choix techniques de l'étape 1
 
 | Sujet | Choix | Raison |
