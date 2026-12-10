@@ -72,6 +72,11 @@ export interface Depense {
    * Jamais automatique. La dépense garde sa vraie date.
    */
   compterDansLaPremierePeriode?: boolean;
+  /**
+   * Temps 2B-3 (R9.6, R9.8, M13) : ce que des bons d'achat ou des avoirs ont payé de cette dépense. `montant` reste le TOTAL du ticket ; les
+   * parts sont l'ARGENT RÉELLEMENT PAYÉ (total − bons). Un bon n'est jamais une baisse de prix ni une seconde dépense.
+   */
+  paiementsParBon?: PaiementParBon[];
 }
 
 /** Un ticket retrouvé après coup : il COMPLÈTE une dépense (magasin, lignes, ventilation), il n'en crée jamais une seconde (R5.8). */
@@ -109,6 +114,10 @@ export interface FaitsBudgets {
   especesRetirees?: EspecesRetirees[];
   /** Temps 2B-2 : déplacements vers l'épargne que l'utilisateur a confirmés DISTINCTS d'un versement prévu (« c'est distinct », K15). */
   deplacementsDistincts?: string[];
+  /** Temps 2B-3 : les remboursements (M8). Facultatif : sans eux, rien ne change. */
+  remboursements?: Remboursement[];
+  /** Temps 2B-3 : les bons d'achat et avoirs. Facultatif : sans eux, rien ne change. */
+  bons?: Bon[];
 }
 
 /** La nature d'un montant du résultat : ce que KOMBIEN peut vraiment en dire (R4.14, point 6). */
@@ -157,6 +166,10 @@ export interface MontantsBudget {
   disponibleApresDeplacements: Centimes;
   /** La part des déplacements sortants que le budget ne couvrait pas à leur date (K17) : payée par le reste libre, comme un dépassement. */
   deplacementsNonCouverts: Centimes;
+  /** Temps 2B-3 : ce que les remboursements de la même période ont rendu à ce budget (le dépassement payé par le reste libre d'abord). */
+  remboursements: Centimes;
+  /** Temps 2B-3 : `depense` moins `remboursements` (le coût net du budget, négatif seulement si un remboursement dépasse la dépense, A1). */
+  coutNet: Centimes;
 }
 
 export type ImputationDepense = 'budget' | 'hors-budget' | 'non-attribuee';
@@ -199,6 +212,8 @@ export interface BudgetsPeriode {
   natures: typeof NATURES_DES_MONTANTS;
   /** Temps 2B-2 : les déplacements d'argent de la période. */
   deplacements: DeplacementsPeriode;
+  /** Temps 2B-3 : les remboursements reçus dans la période. */
+  remboursements: RemboursementsPeriode;
 }
 
 export interface BilanPeriodeBudgets extends BilanPeriode {
@@ -279,6 +294,16 @@ export interface ResultatBudgets extends Omit<ResultatMoteur, 'periodes'> {
   rapprochementsDeplacements: RapprochementDeplacement[];
   /** Temps 2B-2 : les espèces prises au distributeur, listées : aucun effet sur aucun calcul. */
   especesRetirees: EspecesRetireesListe;
+  /** Temps 2B-3 : le coût net de chaque dépense qui a des remboursements (R9.10). */
+  coutsNets: CoutNetDepense[];
+  /** Temps 2B-3 : le coût net de chaque charge remboursée (R9.9). */
+  coutsNetsCharges: CoutNetCharge[];
+  /** Temps 2B-3 : les remboursements qu'aucune période ne contient : listés à part, jamais perdus. */
+  remboursementsHorsPeriodes: RemboursementHorsPeriodes[];
+  /** Temps 2B-3 : le crédit restant de chaque bon et avoir (information, jamais dans le reste libre). */
+  credits: CreditDeBon[];
+  /** Temps 2B-3 : signalements non bloquants sur les bons. */
+  signalementsDesBons: SignalementBon[];
 }
 
 /** Ce que change un changement de budgets, période par période (M2) : l'ancien et le nouveau reste libre, expliqués. */
@@ -446,3 +471,188 @@ export type ChoixDeplacement =
   | { genre: 'rattacher'; deplacementId: string; echeanceCle: string | null }
   | { genre: 'garder'; deplacementId: string; couvertA: Centimes }
   | { genre: 'annuler'; deplacementId: string; annule: boolean };
+
+// ───────────────────────────── Temps 2B-3 : remboursements, bons d'achat et avoirs ─────────────────────────────
+
+/**
+ * Un remboursement (M8) : un FAIT À PART, jamais une dépense à montant négatif ni un revenu (R9.2). Même période que la dépense qu'il
+ * corrige : il réduit cette dépense (donc le budget) ; autre période : une dépense négative hors budget à sa date de réception, la
+ * période d'origine ne bouge pas (R9.3). Remboursement d'une charge ou d'un crédit : lié à l'échéance payée (R9.9, M9).
+ */
+export interface Remboursement {
+  id: string;
+  date: DateCivile;
+  /** Toujours positif. */
+  montant: Centimes;
+  libelle?: string;
+  /** La dépense qu'il corrige : zéro ou une (deux ou plus : K8, le moteur ne choisit jamais). */
+  depenseIds?: string[];
+  /** « Pour cette part » (M12) : la référence d'une part de la dépense liée. Sans elle, au prorata des parts. Un choix, jamais automatique. */
+  partReference?: string | null;
+  /** Remboursement d'une charge ou d'un crédit : la clé de l'échéance payée (ex. « edf@2027-01-12 »). */
+  echeanceCle?: string | null;
+  /** Dans la corbeille : récupérable, jamais compté (annuler = ne l'avoir jamais saisi). */
+  supprime?: boolean;
+  /** Dernière modification en heure universelle : sert à savoir si une confirmation tombe (M11, R11.10). */
+  modifieeLe?: string | null;
+  /** Date avant la dernière correction de date. */
+  datePrecedente?: DateCivile | null;
+}
+
+export type OrigineBon = 'achete' | 'cadeau' | 'avoir-de-retour';
+
+/**
+ * Un bon d'achat ou un avoir (R9.11) : un MOYEN DE PAIEMENT. Acheté : la dépense à l'achat est saisie par l'utilisateur (le moteur n'en
+ * crée jamais). Cadeau : ni revenu ni dépense. Avoir de retour : aucune dépense nouvelle, la dépense d'origine ne change jamais (CP-09).
+ */
+export interface Bon {
+  id: string;
+  libelle: string;
+  origine: OrigineBon;
+  /** Montant initial, positif. */
+  montant: Centimes;
+  date: DateCivile;
+  /** Bon acheté : la dépense qui l'a payé (information : sans elle, un signalement, jamais un blocage). */
+  depenseAchatId?: string | null;
+  /** Avoir de retour : l'achat rendu (information seulement). */
+  depenseOrigineId?: string | null;
+  supprime?: boolean;
+}
+
+/** La part d'une dépense payée par un bon ou un avoir (ni une dépense, ni une baisse de prix). */
+export interface PaiementParBon {
+  bonId: string;
+  montant: Centimes;
+}
+
+/** Une ligne d'un ticket, avec son prix après remises de ligne (le prix affiché n'est jamais modifié par un bon, R9.6). */
+export interface LigneDeTicket {
+  categorie: string | null;
+  montant: Centimes;
+}
+
+export const NATURES_DES_REMBOURSEMENTS = {
+  remboursement: 'saisi',
+  coutNet: 'calcule-d-apres-les-saisies',
+  creditRestant: 'calcule-d-apres-les-saisies',
+} as const satisfies Record<string, NatureMontant>;
+
+export type TraitementRemboursement =
+  | 'rendu-au-budget'
+  | 'deduit-des-depenses-hors-budget'
+  | 'deduit-des-depenses-non-attribuees'
+  | 'deduit-de-la-charge'
+  | 'depense-negative-hors-budget';
+
+/** Ce qu'une part d'un remboursement est devenue. */
+export interface PartRemboursee {
+  /** La part de dépense corrigée (null : charge, ou remboursement sans dépense). */
+  reference: string | null;
+  budgetId: string | null;
+  montant: Centimes;
+  traitement: TraitementRemboursement;
+}
+
+export interface RemboursementCompte {
+  id: string;
+  date: DateCivile;
+  montant: Centimes;
+  libelle: string | null;
+  depenseId: string | null;
+  echeanceCle: string | null;
+  repartition: PartRemboursee[];
+}
+
+/** Des signalements NON bloquants : la période n'est jamais « à vérifier » pour eux (seuls K8 et K11 le font). */
+export type CodeSignalementRemboursement = 'sans-depense-d-origine' | 'depense-d-origine-non-retrouvee' | 'charge-d-origine-non-retrouvee' | 'avant-sa-depense';
+
+export interface SignalementRemboursement {
+  code: CodeSignalementRemboursement;
+  remboursementId: string;
+  message: string;
+}
+
+export interface RemboursementsPeriode {
+  /** Les remboursements REÇUS dans la période (leur date), comptés une seule fois. */
+  liste: RemboursementCompte[];
+  /** Rendus à un budget (même période que la dépense) : le restant remonte, le dépassement payé par le reste libre est rendu d'abord. */
+  rendusAuxBudgets: Centimes;
+  /** Déduits d'une dépense hors budget de la même période. */
+  deduitsDesDepensesHorsBudget: Centimes;
+  /** Déduits d'une dépense non attribuée (K16) de la même période. */
+  deduitsDesDepensesNonAttribuees: Centimes;
+  /** Déduits d'une charge de la même période (R9.9) : la charge reste payée à son montant réel, le coût net baisse. */
+  deduitsDesCharges: Centimes;
+  /** Autre période, sans dépense d'origine, origine non retrouvée : une dépense NÉGATIVE hors budget à la date de réception (R9.3). Jamais un revenu. */
+  depensesNegativesHorsBudget: Centimes;
+  total: Centimes;
+  /** Tout ce que les remboursements enlèvent au hors budget (déduits + dépenses négatives) : c'est ce qui s'ajoute au reste libre. */
+  horsBudgetTotal: Centimes;
+  /** Les charges de la période moins les remboursements de charges de la même période (le bilan garde les charges payées). */
+  chargesNettes: Centimes;
+  signalements: SignalementRemboursement[];
+  natures: typeof NATURES_DES_REMBOURSEMENTS;
+}
+
+export interface RemboursementDeCout {
+  id: string;
+  date: DateCivile;
+  montant: Centimes;
+}
+
+/** Le coût net d'une dépense : ce qu'elle a coûté, remboursements déduits (toutes périodes). Négatif : « à vérifier » (A1). */
+export interface CoutNetDepense {
+  depenseId: string;
+  libelle: string;
+  /** L'argent payé (somme des parts). */
+  montant: Centimes;
+  remboursements: RemboursementDeCout[];
+  totalRembourse: Centimes;
+  coutNet: Centimes;
+  aVerifier: boolean;
+}
+
+export interface CoutNetCharge {
+  echeanceCle: string;
+  libelle: string;
+  /** Ce que la ligne compte dans le bilan (`null` si inconnu ou introuvable : jamais compté pour zéro). */
+  montantCompte: Centimes | null;
+  remboursements: RemboursementDeCout[];
+  totalRembourse: Centimes;
+  coutNet: Centimes | null;
+  aVerifier: boolean;
+}
+
+export interface RemboursementHorsPeriodes {
+  id: string;
+  date: DateCivile;
+  montant: Centimes;
+  motif: MotifHorsPeriodes;
+}
+
+export interface UtilisationDeBon {
+  depenseId: string;
+  date: DateCivile;
+  montant: Centimes;
+}
+
+/** Le crédit d'un bon ou d'un avoir : une INFORMATION calculée d'après les saisies, jamais dans le reste libre, jamais un revenu. */
+export interface CreditDeBon {
+  bonId: string;
+  libelle: string;
+  origine: OrigineBon;
+  montant: Centimes;
+  utilise: Centimes;
+  /** Jamais négatif (K11 quand l'usage dépasse le montant). */
+  creditRestant: Centimes;
+  utilisations: UtilisationDeBon[];
+  depenseAchatId: string | null;
+  nature: 'calcule-d-apres-les-saisies';
+}
+
+/** Un bon acheté sans dépense d'achat connue, etc. : signalé, jamais bloquant. */
+export interface SignalementBon {
+  code: 'bon-achete-sans-depense-d-achat';
+  bonId: string;
+  message: string;
+}

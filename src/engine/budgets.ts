@@ -26,14 +26,19 @@ import { fusionnerMorceaux, libelleEuros, ordreQuiCouvreLeMieux, prelever, somme
 import { lireCleEcheance } from './echeances.ts';
 import { ErreurMoteur, verifierCentimes } from './erreurs.ts';
 import { indexPeriodeContenant } from './periodes.ts';
+import { repartirAuPlusGrandReste } from './remboursements.ts';
 import {
   NATURES_DES_MONTANTS,
   type BilanPeriodeBudgets,
   type BudgetsPeriode,
   type ChangementDeBudgets,
   NATURES_DES_DEPLACEMENTS,
+  NATURES_DES_REMBOURSEMENTS,
   type ChoixDeplacement,
   type ChoixDepense,
+  type CoutNetCharge,
+  type CoutNetDepense,
+  type CreditDeBon,
   type ConfirmationDepenses,
   type Deplacement,
   type DeplacementHorsPeriodes,
@@ -51,12 +56,19 @@ import {
   type GroupeDoublons,
   type ImputationDepense,
   type MontantsBudget,
+  type OrigineBon,
+  type PartRemboursee,
   type PropositionTicket,
+  type RemboursementCompte,
+  type RemboursementDeCout,
+  type RemboursementHorsPeriodes,
+  type RemboursementsPeriode,
   type ResultatBudgets,
+  type SignalementBon,
   type TicketACommenter,
   type TicketRetrouve,
 } from './budgets-types.ts';
-import type { Anomalie, Centimes, FaitsMoteur, Incoherence, OptionsCalcul, Periode, Rapprochement, Versement } from './types.ts';
+import type { Anomalie, Avertissement, Centimes, FaitsMoteur, Incoherence, OptionsCalcul, Periode, Rapprochement, Versement } from './types.ts';
 
 const INSTANT = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}:\d{2}Z$/;
 
@@ -99,6 +111,9 @@ interface DepenseLue {
   datePrecedente: DateCivile | null;
   ticketId: string | null;
   compterDansLaPremierePeriode: boolean;
+  /** Ce que des bons ou des avoirs ont payé de cette dépense (temps 2B-3). */
+  bons: { bonId: string; montant: Centimes }[];
+  totalBons: Centimes;
 }
 
 function lireChaine(valeur: unknown, contexte: string): string {
@@ -122,7 +137,18 @@ function lireInstant(valeur: unknown, contexte: string): string {
   return valeur;
 }
 
-const CLES_BUDGETS = ['budgets', 'depenses', 'tickets', 'confirmations', 'depensesDistinctes', 'deplacements', 'especesRetirees', 'deplacementsDistincts'];
+const CLES_BUDGETS = [
+  'budgets',
+  'depenses',
+  'tickets',
+  'confirmations',
+  'depensesDistinctes',
+  'deplacements',
+  'especesRetirees',
+  'deplacementsDistincts',
+  'remboursements',
+  'bons',
+];
 
 function lireBudgets(faits: FaitsBudgets): BudgetLu[] {
   // Le moteur ne reçoit aucun solde bancaire, aucune méthode, aucune information sur la personne : tout autre champ est refusé.
@@ -180,14 +206,19 @@ function lireBudgets(faits: FaitsBudgets): BudgetLu[] {
   return resultat.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-function lireParts(parts: readonly { id?: string; categorie: string | null; montant: Centimes; echeanceCle?: string | null }[], depenseId: string): PartLue[] {
-  if (parts.length === 0) {
+function lireParts(
+  parts: readonly { id?: string; categorie: string | null; montant: Centimes; echeanceCle?: string | null }[],
+  depenseId: string,
+  autoriserAucunePart = false,
+): PartLue[] {
+  // Une dépense payée ENTIÈREMENT par un bon ou un avoir n'a aucune part : aucun argent n'est sorti (R9.8, M13).
+  if (parts.length === 0 && !autoriserAucunePart) {
     throw new ErreurMoteur(`La dépense ${depenseId} n'a aucune part.`);
   }
   return parts.map((part, i) => {
     verifierCentimes(part.montant, `Part de la dépense ${depenseId}`);
     if (part.montant <= 0) {
-      throw new ErreurMoteur(`Une part de la dépense ${depenseId} n'est pas positive (les remboursements sont du temps 2B-3).`);
+      throw new ErreurMoteur(`Une part de la dépense ${depenseId} n'est pas positive : un remboursement est un fait à part, jamais une part négative.`);
     }
     const reference = part.id ?? (parts.length === 1 ? depenseId : `${depenseId}#${i + 1}`);
     return {
@@ -224,7 +255,8 @@ function lireDepenses(faits: FaitsBudgets, tickets: ReadonlyMap<string, TicketRe
     }
     vus.add(id);
     const date = lireDateFait(depense.date, `Date de la dépense ${id}`);
-    let parts = lireParts(depense.parts, id);
+    const bonsDeLaDepense = lirePaiementsParBon(depense.paiementsParBon, id, depense.montant);
+    let parts = lireParts(depense.parts, id, bonsDeLaDepense.length > 0);
     let dateComptee = date;
     const ticketId = depense.ticketId === undefined || depense.ticketId === null ? null : depense.ticketId;
     if (ticketId !== null) {
@@ -256,6 +288,8 @@ function lireDepenses(faits: FaitsBudgets, tickets: ReadonlyMap<string, TicketRe
       datePrecedente: depense.datePrecedente === undefined || depense.datePrecedente === null ? null : lireDateFait(depense.datePrecedente, `Date précédente de la dépense ${id}`),
       ticketId,
       compterDansLaPremierePeriode: depense.compterDansLaPremierePeriode === true,
+      bons: bonsDeLaDepense,
+      totalBons: bonsDeLaDepense.reduce((total, b) => total + b.montant, 0),
     });
   }
   const references = new Set<string>();
@@ -285,6 +319,155 @@ function lireConfirmations(faits: FaitsBudgets): ConfirmationDepenses[] {
     }
     return { id, periodeDebut, jusquau, faiteLe: lireInstant(c.faiteLe, `Confirmation ${id}`) };
   });
+}
+
+// ───────────────────────────── Temps 2B-3 : lecture des bons, des avoirs et des remboursements ─────────────────────────────
+
+/** Ce que des bons ou des avoirs ont payé d'UNE dépense. Le total du ticket (`montant`) est alors obligatoire : sans lui, rien à comparer. */
+function lirePaiementsParBon(
+  paiements: readonly { bonId: string; montant: Centimes }[] | undefined,
+  depenseId: string,
+  total: Centimes | undefined,
+): { bonId: string; montant: Centimes }[] {
+  if (paiements === undefined || paiements.length === 0) {
+    return [];
+  }
+  if (total === undefined) {
+    throw new ErreurMoteur(`La dépense ${depenseId} est payée en partie par un bon ou un avoir : le total du ticket (« montant ») est obligatoire pour savoir ce qui a été payé en argent.`);
+  }
+  const vus = new Set<string>();
+  return paiements.map((p) => {
+    const bonId = lireChaine(p.bonId, `Bon utilisé pour la dépense ${depenseId}`);
+    if (vus.has(bonId)) {
+      throw new ErreurMoteur(`Le bon ${bonId} est utilisé deux fois pour la même dépense ${depenseId} : additionnez les montants.`);
+    }
+    vus.add(bonId);
+    verifierCentimes(p.montant, `Montant payé par le bon ${bonId} (dépense ${depenseId})`);
+    if (p.montant <= 0) {
+      throw new ErreurMoteur(`Le montant payé par le bon ${bonId} (dépense ${depenseId}) n'est pas positif.`);
+    }
+    return { bonId, montant: p.montant };
+  });
+}
+
+interface BonLu {
+  id: string;
+  libelle: string;
+  origine: OrigineBon;
+  montant: Centimes;
+  date: DateCivile;
+  depenseAchatId: string | null;
+  supprime: boolean;
+}
+
+const ORIGINES_DE_BONS: readonly OrigineBon[] = ['achete', 'cadeau', 'avoir-de-retour'];
+
+function lireBons(faits: FaitsBudgets): BonLu[] {
+  const vus = new Set<string>();
+  const resultat: BonLu[] = [];
+  for (const bon of faits.bons ?? []) {
+    const id = lireChaine(bon.id, 'Identifiant de bon');
+    if (vus.has(id)) {
+      throw new ErreurMoteur(`Le bon ${id} est présent deux fois (un bon ne compte qu'une fois).`);
+    }
+    vus.add(id);
+    verifierCentimes(bon.montant, `Montant du bon ${id}`);
+    if (bon.montant <= 0) {
+      throw new ErreurMoteur(`Le montant du bon ${id} n'est pas positif.`);
+    }
+    if (!ORIGINES_DE_BONS.includes(bon.origine)) {
+      throw new ErreurMoteur(`L'origine du bon ${id} est inconnue : « acheté », « cadeau » ou « avoir de retour » est attendu.`);
+    }
+    resultat.push({
+      id,
+      libelle: bon.libelle,
+      origine: bon.origine,
+      montant: bon.montant,
+      date: lireDateFait(bon.date, `Date du bon ${id}`),
+      depenseAchatId: bon.depenseAchatId === undefined || bon.depenseAchatId === null ? null : bon.depenseAchatId,
+      supprime: bon.supprime === true,
+    });
+  }
+  return resultat.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** Un bon utilisé doit exister et ne pas être dans la corbeille : sinon le calcul le dit, il n'invente jamais un usage. */
+function verifierPaiementsParBon(depenses: readonly DepenseLue[], bons: readonly BonLu[]): void {
+  for (const depense of depenses) {
+    if (depense.supprimee) {
+      continue;
+    }
+    for (const paiement of depense.bons) {
+      const bon = bons.find((b) => b.id === paiement.bonId);
+      if (bon === undefined) {
+        throw new ErreurMoteur(`La dépense ${depense.id} est payée en partie par le bon ${paiement.bonId}, qui n'existe pas.`);
+      }
+      if (bon.supprime) {
+        throw new ErreurMoteur(`La dépense ${depense.id} est payée en partie par le bon ${paiement.bonId}, qui est dans la corbeille : récupérez le bon ou corrigez la dépense.`);
+      }
+    }
+  }
+}
+
+interface RemboursementLu {
+  id: string;
+  date: DateCivile;
+  montant: Centimes;
+  libelle: string | null;
+  depenseIds: string[];
+  partReference: string | null;
+  echeanceCle: string | null;
+  supprime: boolean;
+  modifieeLe: string | null;
+  datePrecedente: DateCivile | null;
+}
+
+function lireRemboursements(faits: FaitsBudgets, depenses: readonly DepenseLue[]): RemboursementLu[] {
+  const vus = new Set<string>();
+  const resultat: RemboursementLu[] = [];
+  for (const r of faits.remboursements ?? []) {
+    const id = lireChaine(r.id, 'Identifiant de remboursement');
+    if (vus.has(id)) {
+      throw new ErreurMoteur(`Le remboursement ${id} est présent deux fois (un remboursement ne compte qu'une fois).`);
+    }
+    vus.add(id);
+    const date = lireDateFait(r.date, `Date du remboursement ${id}`);
+    verifierCentimes(r.montant, `Montant du remboursement ${id}`);
+    if (r.montant <= 0) {
+      throw new ErreurMoteur(`Le montant du remboursement ${id} n'est pas positif : un remboursement est toujours un montant positif, c'est le fait « remboursement » qui donne le sens.`);
+    }
+    const depenseIds = (r.depenseIds ?? []).map((x) => lireChaine(x, `Dépense liée au remboursement ${id}`));
+    if (new Set(depenseIds).size !== depenseIds.length) {
+      throw new ErreurMoteur(`Le remboursement ${id} est lié deux fois à la même dépense.`);
+    }
+    const echeanceCle = r.echeanceCle === undefined || r.echeanceCle === null ? null : lireChaine(r.echeanceCle, `Charge liée au remboursement ${id}`);
+    if (echeanceCle !== null && depenseIds.length > 0) {
+      throw new ErreurMoteur(`Le remboursement ${id} est lié à une dépense ET à une charge : il ne corrige qu'une seule chose.`);
+    }
+    const partReference = r.partReference === undefined || r.partReference === null ? null : lireChaine(r.partReference, `Part liée au remboursement ${id}`);
+    if (partReference !== null) {
+      if (depenseIds.length !== 1) {
+        throw new ErreurMoteur(`Le remboursement ${id} désigne une part (« pour cette part ») : il doit être lié à une seule dépense.`);
+      }
+      const depense = depenses.find((d) => d.id === depenseIds[0]);
+      if (depense !== undefined && !depense.supprimee && !depense.parts.some((p) => p.reference === partReference)) {
+        throw new ErreurMoteur(`Le remboursement ${id} désigne la part ${partReference}, qui n'existe pas dans la dépense ${depense.id}.`);
+      }
+    }
+    resultat.push({
+      id,
+      date,
+      montant: r.montant,
+      libelle: r.libelle === undefined ? null : r.libelle,
+      depenseIds,
+      partReference,
+      echeanceCle,
+      supprime: r.supprime === true,
+      modifieeLe: r.modifieeLe === undefined || r.modifieeLe === null ? null : lireInstant(r.modifieeLe, `Modification du remboursement ${id}`),
+      datePrecedente: r.datePrecedente === undefined || r.datePrecedente === null ? null : lireDateFait(r.datePrecedente, `Date précédente du remboursement ${id}`),
+    });
+  }
+  return resultat.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 interface DeplacementLu {
@@ -412,6 +595,10 @@ interface Suivi {
   sortants: Centimes;
   sortantsNonConfirmes: Centimes;
   nonCouverts: Centimes;
+  /** Ce que les dépenses (et le règlement d'un dépassement) ont consommé, par période d'origine : sert à rendre un remboursement dans l'ordre INVERSE (M10). */
+  consomme: Map<number, Centimes>;
+  /** Ce que les remboursements de la période ont rendu à ce budget (le dépassement payé par le reste libre d'abord). */
+  remboursements: Centimes;
 }
 
 /** Ce que le modèle sait des déplacements d'une période AVANT le reste libre final (que le calcul des périodes donne ensuite). */
@@ -451,12 +638,15 @@ interface ModelePeriode {
   budgetsRestants: Centimes;
   etatDepenses: EtatDepenses;
   confirmeJusquau: DateCivile | null;
+  /** Les remboursements reçus dans la période (les charges nettes sont complétées avec le bilan). */
+  remboursements: RemboursementsPeriode;
 }
 
 interface Modele {
   periodes: ModelePeriode[];
   horsPeriodes: DepenseHorsPeriodes[];
   deplacementsHorsPeriodes: DeplacementHorsPeriodes[];
+  remboursementsHorsPeriodes: RemboursementHorsPeriodes[];
 }
 
 function dernierJour(periode: Periode): DateCivile {
@@ -492,14 +682,25 @@ function lienActifAu(lien: LienLu, date: DateCivile): boolean {
   return (lien.depuis === null || comparerDates(lien.depuis, date) <= 0) && (lien.jusqua === null || comparerDates(date, lien.jusqua) < 0);
 }
 
-/** Une confirmation tombe si une dépense a été ajoutée, modifiée ou supprimée après elle dans sa couverture, ou en est sortie (R11.10, R12.8). */
-function confirmationValide(confirmation: ConfirmationDepenses, depenses: readonly DepenseLue[]): boolean {
+/**
+ * Une confirmation tombe si une dépense OU un remboursement a été ajouté, modifié ou supprimé après elle dans sa couverture, ou en est sorti
+ * (R11.10, R12.8, M11). Un remboursement supprimé compte aussi : sa suppression change la couverture.
+ */
+function confirmationValide(confirmation: ConfirmationDepenses, depenses: readonly DepenseLue[], remboursements: readonly RemboursementLu[]): boolean {
   const dansLaCouverture = (date: DateCivile): boolean => comparerDates(date, confirmation.periodeDebut) >= 0 && comparerDates(date, confirmation.jusquau) <= 0;
-  return !depenses.some(
-    (d) =>
-      d.modifieeLe !== null &&
-      d.modifieeLe > confirmation.faiteLe &&
-      (dansLaCouverture(d.date) || dansLaCouverture(d.dateComptee) || (d.datePrecedente !== null && dansLaCouverture(d.datePrecedente))),
+  return (
+    !depenses.some(
+      (d) =>
+        d.modifieeLe !== null &&
+        d.modifieeLe > confirmation.faiteLe &&
+        (dansLaCouverture(d.date) || dansLaCouverture(d.dateComptee) || (d.datePrecedente !== null && dansLaCouverture(d.datePrecedente))),
+    ) &&
+    !remboursements.some(
+      (r) =>
+        r.modifieeLe !== null &&
+        r.modifieeLe > confirmation.faiteLe &&
+        (dansLaCouverture(r.date) || (r.datePrecedente !== null && dansLaCouverture(r.datePrecedente))),
+    )
   );
 }
 
@@ -512,10 +713,188 @@ interface Attribution {
   rattachee: boolean;
 }
 
+/** Ce qu'un remboursement rend à un budget, ce jour-là (après les dépenses et les déplacements du jour). */
+interface Restitution {
+  jour: DateCivile;
+  budgetId: string;
+  montant: Centimes;
+}
+
+interface PlacementRemboursements {
+  parPeriode: RemboursementsPeriode[];
+  restitutions: Restitution[][];
+  horsPeriodes: RemboursementHorsPeriodes[];
+}
+
+const parDateEtId = (a: { date: DateCivile; id: string }, b: { date: DateCivile; id: string }): number =>
+  a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+
+/**
+ * Où va chaque remboursement (R9.1 à R9.4, R9.9, R9.10, M8, M9, M12) :
+ *  - même période que la dépense qu'il corrige : il la réduit part par part (au prorata, au plus grand reste, ou « pour cette part ») ;
+ *    ce qui revient à un budget lui est rendu ; ce qui corrige une dépense hors budget baisse ce que le reste libre paie ;
+ *  - autre période, ou sans dépense d'origine, ou dépense retrouvée nulle part : une dépense NÉGATIVE hors budget, à la date de réception.
+ *    La période d'origine ne bouge pas ; ce n'est JAMAIS un revenu ;
+ *  - lié à deux dépenses ou plus : K8 (le moteur ne choisit jamais), compté comme une dépense négative en attendant ;
+ *  - une charge ou un crédit : la charge reste payée à son montant réel, le coût net baisse (M9).
+ * Chaque remboursement est compté UNE seule fois : dans une période, ou à part (hors des périodes calculées). Rien n'est perdu.
+ */
+function placerRemboursements(
+  contexte: ContexteExtension,
+  regles: FaitsMoteur['regles'],
+  depenses: readonly DepenseLue[],
+  remboursements: readonly RemboursementLu[],
+  attributions: readonly Attribution[],
+): PlacementRemboursements {
+  const periodes = contexte.periodes;
+  const premiere = periodes[0];
+  const parPeriode: RemboursementsPeriode[] = periodes.map(() => ({
+    liste: [],
+    rendusAuxBudgets: 0,
+    deduitsDesDepensesHorsBudget: 0,
+    deduitsDesDepensesNonAttribuees: 0,
+    deduitsDesCharges: 0,
+    depensesNegativesHorsBudget: 0,
+    total: 0,
+    horsBudgetTotal: 0,
+    chargesNettes: 0,
+    signalements: [],
+    natures: NATURES_DES_REMBOURSEMENTS,
+  }));
+  const restitutions: Restitution[][] = periodes.map(() => []);
+  const horsPeriodes: RemboursementHorsPeriodes[] = [];
+  const depensesParId = new Map(depenses.map((d) => [d.id, d] as const));
+
+  for (const r of remboursements) {
+    if (r.supprime) {
+      continue;
+    }
+    const index = indexPeriodeContenant(periodes, r.date);
+    const periode = parPeriode[index];
+    if (index < 0 || periode === undefined) {
+      horsPeriodes.push({
+        id: r.id,
+        date: r.date,
+        montant: r.montant,
+        motif: premiere === undefined || comparerDates(r.date, premiere.debut) < 0 ? 'avant-le-debut-du-suivi' : 'apres-les-periodes-calculees',
+      });
+      continue;
+    }
+    const nom = r.libelle ?? r.id;
+    const signaler = (code: 'sans-depense-d-origine' | 'depense-d-origine-non-retrouvee' | 'charge-d-origine-non-retrouvee' | 'avant-sa-depense', message: string): void => {
+      periode.signalements.push({ code, remboursementId: r.id, message });
+    };
+    const negatif = (): PartRemboursee[] => [{ reference: null, budgetId: null, montant: r.montant, traitement: 'depense-negative-hors-budget' }];
+    let repartition: PartRemboursee[];
+
+    if (r.echeanceCle !== null) {
+      const cle = lireCleEcheance(r.echeanceCle);
+      const regle = cle === null ? undefined : regles.find((x) => x.id === cle.regleId);
+      const periodeDeLaCharge = contexte.periodeParCle.get(r.echeanceCle);
+      const trouvee = regle !== undefined && (regle.nature === 'charge' || regle.nature === 'credit') && regle.informative !== true && periodeDeLaCharge !== undefined;
+      if (!trouvee) {
+        signaler(
+          'charge-d-origine-non-retrouvee',
+          `Le remboursement « ${nom} » du ${libelleDate(r.date)} est lié à la charge ${r.echeanceCle}, qui n'est pas comptée dans les périodes calculées : il est accepté et compté comme une dépense négative (jamais comme un revenu).`,
+        );
+        repartition = negatif();
+      } else if (periodeDeLaCharge === index) {
+        repartition = [{ reference: null, budgetId: null, montant: r.montant, traitement: 'deduit-de-la-charge' }];
+      } else {
+        repartition = negatif();
+      }
+    } else if (r.depenseIds.length === 0) {
+      signaler(
+        'sans-depense-d-origine',
+        `Le remboursement « ${nom} » du ${libelleDate(r.date)} n'est lié à aucune dépense : il est accepté et compté comme une dépense négative (jamais comme un revenu). Liez-le à la dépense qu'il corrige pour connaître son coût net.`,
+      );
+      repartition = negatif();
+    } else if (r.depenseIds.length >= 2) {
+      contexte.incoherencesParPeriode[index]?.push({
+        code: 'K8',
+        message: `Le remboursement « ${nom} » est lié à plusieurs dépenses (${r.depenseIds.join(', ')}) : le moteur ne choisit jamais laquelle il corrige. Indiquez-en une seule.`,
+        donnees: { remboursementId: r.id, depenseIds: r.depenseIds.join(',') },
+      });
+      repartition = negatif();
+    } else {
+      const depense = depensesParId.get(r.depenseIds[0] ?? '');
+      if (depense === undefined || depense.supprimee) {
+        signaler(
+          'depense-d-origine-non-retrouvee',
+          `Le remboursement « ${nom} » du ${libelleDate(r.date)} corrige la dépense ${r.depenseIds[0] ?? ''}, qui n'existe plus (corbeille ou supprimée) : il reste compté comme une dépense négative, rien n'est perdu.`,
+        );
+        repartition = negatif();
+      } else {
+        if (comparerDates(r.date, depense.dateComptee) < 0) {
+          signaler('avant-sa-depense', `Le remboursement « ${nom} » est daté du ${libelleDate(r.date)}, avant sa dépense « ${depense.libelle} » (${libelleDate(depense.dateComptee)}) : à vérifier, rien n'est modifié.`);
+        }
+        const placees = attributions.filter((a) => a.depense.id === depense.id);
+        const periodeDeLaDepense = placees[0]?.index ?? indexPeriodeContenant(periodes, depense.dateComptee);
+        const poids = depense.parts.map((p) => (r.partReference === null || p.reference === r.partReference ? p.montant : 0));
+        if (periodeDeLaDepense !== index || poids.every((p) => p === 0)) {
+          repartition = negatif();
+        } else {
+          const montants = repartirAuPlusGrandReste(r.montant, poids);
+          repartition = [];
+          depense.parts.forEach((part, i) => {
+            const montant = montants[i] ?? 0;
+            if (montant <= 0) {
+              return;
+            }
+            if (part.echeanceCle !== null) {
+              repartition.push({ reference: part.reference, budgetId: null, montant, traitement: 'deduit-de-la-charge' });
+              return;
+            }
+            const placee = placees.find((a) => a.part.reference === part.reference);
+            if (placee?.imputation === 'budget' && placee.budgetId !== null) {
+              repartition.push({ reference: part.reference, budgetId: placee.budgetId, montant, traitement: 'rendu-au-budget' });
+              const jourDeLaDepense = placee.rattachee ? (periodes[placee.index]?.debut ?? r.date) : placee.depense.dateComptee;
+              restitutions[index]?.push({ jour: comparerDates(r.date, jourDeLaDepense) >= 0 ? r.date : jourDeLaDepense, budgetId: placee.budgetId, montant });
+            } else if (placee?.imputation === 'non-attribuee') {
+              repartition.push({ reference: part.reference, budgetId: null, montant, traitement: 'deduit-des-depenses-non-attribuees' });
+            } else {
+              repartition.push({ reference: part.reference, budgetId: null, montant, traitement: 'deduit-des-depenses-hors-budget' });
+            }
+          });
+        }
+      }
+    }
+    const compte: RemboursementCompte = {
+      id: r.id,
+      date: r.date,
+      montant: r.montant,
+      libelle: r.libelle,
+      depenseId: r.depenseIds.length === 1 ? (r.depenseIds[0] ?? null) : null,
+      echeanceCle: r.echeanceCle,
+      repartition,
+    };
+    periode.liste.push(compte);
+  }
+
+  for (const periode of parPeriode) {
+    periode.liste.sort(parDateEtId);
+    periode.signalements.sort((a, b) => (a.remboursementId < b.remboursementId ? -1 : a.remboursementId > b.remboursementId ? 1 : a.code < b.code ? -1 : 1));
+    const somme = (traitement: PartRemboursee['traitement']): Centimes =>
+      periode.liste.flatMap((x) => x.repartition).filter((p) => p.traitement === traitement).reduce((total, p) => total + p.montant, 0);
+    periode.rendusAuxBudgets = somme('rendu-au-budget');
+    periode.deduitsDesDepensesHorsBudget = somme('deduit-des-depenses-hors-budget');
+    periode.deduitsDesDepensesNonAttribuees = somme('deduit-des-depenses-non-attribuees');
+    periode.deduitsDesCharges = somme('deduit-de-la-charge');
+    periode.depensesNegativesHorsBudget = somme('depense-negative-hors-budget');
+    periode.total = periode.liste.reduce((total, x) => total + x.montant, 0);
+    periode.horsBudgetTotal = periode.deduitsDesDepensesHorsBudget + periode.depensesNegativesHorsBudget;
+  }
+  horsPeriodes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return { parPeriode, restitutions, horsPeriodes };
+}
+
 function construireModele(
   contexte: ContexteExtension,
+  regles: FaitsMoteur['regles'],
   budgets: readonly BudgetLu[],
+  bons: readonly BonLu[],
   depenses: readonly DepenseLue[],
+  remboursements: readonly RemboursementLu[],
   confirmations: readonly ConfirmationDepenses[],
   deplacements: readonly DeplacementLu[],
   dotationsParDebut: Map<string, Centimes>,
@@ -558,7 +937,7 @@ function construireModele(
   for (const confirmation of confirmations) {
     periodeDeConfirmation(confirmation);
   }
-  const valides = confirmations.filter((c) => confirmationValide(c, depenses));
+  const valides = confirmations.filter((c) => confirmationValide(c, depenses, remboursements));
   const confirmeJusquau = periodes.map((p) => {
     const couvertures = valides.filter((c) => c.periodeDebut === p.debut).map((c) => c.jusquau);
     return couvertures.length === 0 ? null : couvertures.sort().at(-1) ?? null;
@@ -602,11 +981,12 @@ function construireModele(
   const attributions: Attribution[] = [];
   const horsPeriodes: DepenseHorsPeriodes[] = [];
   const premierePeriode = periodes[0];
+  const periodeDeLaDepense = new Map<string, number>();
   for (const depense of depenses) {
     if (depense.supprimee) {
       continue;
     }
-    // K2 : les parts doivent faire le total déclaré.
+    // K2 : les parts doivent faire le total déclaré, MOINS ce que des bons ou des avoirs ont payé (R9.8, M13).
     const aPlacer = depense.parts.filter((p) => p.echeanceCle === null);
     let index = indexPeriodeContenant(periodes, depense.dateComptee);
     let rattachee = false;
@@ -614,10 +994,24 @@ function construireModele(
       index = 0;
       rattachee = true;
     }
-    if (depense.totalDeclare !== null && depense.totalDeclare !== depense.totalParts) {
-      const message = `Les parts de la dépense « ${depense.libelle} » (${depense.id}) font ${depense.totalParts} centimes, mais son total déclaré est ${depense.totalDeclare} : à corriger.`;
-      if (index >= 0) {
-        contexte.incoherencesParPeriode[index]?.push({ code: 'K2', message, donnees: { depenseId: depense.id } });
+    periodeDeLaDepense.set(depense.id, index);
+    if (depense.totalDeclare !== null) {
+      const attendu = depense.totalBons === 0 ? depense.totalDeclare : Math.max(0, depense.totalDeclare - depense.totalBons);
+      if (attendu !== depense.totalParts) {
+        const message =
+          depense.totalBons === 0
+            ? `Les parts de la dépense « ${depense.libelle} » (${depense.id}) font ${depense.totalParts} centimes, mais son total déclaré est ${depense.totalDeclare} : à corriger.`
+            : `Les parts de la dépense « ${depense.libelle} » (${depense.id}) font ${depense.totalParts} centimes, mais son total déclaré (${depense.totalDeclare}) moins ce que les bons ont payé (${depense.totalBons}) est ${attendu} : à corriger.`;
+        if (index >= 0) {
+          contexte.incoherencesParPeriode[index]?.push({ code: 'K2', message, donnees: { depenseId: depense.id } });
+        }
+      }
+      if (depense.totalBons > depense.totalDeclare && index >= 0) {
+        contexte.incoherencesParPeriode[index]?.push({
+          code: 'K11',
+          message: `Les bons et avoirs utilisés pour la dépense « ${depense.libelle} » (${libelleEuros(depense.totalBons)}) dépassent le total du ticket (${libelleEuros(depense.totalDeclare)}) : à corriger.`,
+          donnees: { depenseId: depense.id, bons: depense.totalBons, total: depense.totalDeclare },
+        });
       }
     }
     if (aPlacer.length === 0) {
@@ -675,6 +1069,28 @@ function construireModele(
       }
     }
   }
+
+  // 4 bis. K11 : un bon ou un avoir utilisé pour plus que son montant (R9.11). Le crédit restant n'est jamais négatif ; la période est « à vérifier ».
+  for (const bon of bons) {
+    if (bon.supprime) {
+      continue;
+    }
+    const usages = depenses.filter((d) => !d.supprimee && d.bons.some((b) => b.bonId === bon.id));
+    const utilise = usages.reduce((total, d) => total + (d.bons.find((b) => b.bonId === bon.id)?.montant ?? 0), 0);
+    if (utilise > bon.montant) {
+      const touchees = new Set(usages.map((d) => periodeDeLaDepense.get(d.id) ?? -1).filter((i) => i >= 0));
+      for (const i of touchees) {
+        contexte.incoherencesParPeriode[i]?.push({
+          code: 'K11',
+          message: `Le bon « ${bon.libelle} » (${libelleEuros(bon.montant)}) est utilisé pour ${libelleEuros(utilise)} : plus que son montant. Corrigez un des paiements.`,
+          donnees: { bonId: bon.id, montant: bon.montant, utilise },
+        });
+      }
+    }
+  }
+
+  // 4 ter. Les remboursements : où va chacun, ce qu'il rend à un budget (jamais un revenu).
+  const placement = placerRemboursements(contexte, regles, depenses, remboursements, attributions);
 
   // 5. Les déplacements : placés dans leur période, ou listés à part (avant le début du suivi, après les périodes calculées).
   const deplacementsParPeriode: DeplacementLu[][] = periodes.map(() => []);
@@ -750,8 +1166,46 @@ function construireModele(
         sortants: 0,
         sortantsNonConfirmes: 0,
         nonCouverts: 0,
+        consomme: new Map<number, Centimes>(),
+        remboursements: 0,
       });
     }
+    const consommer = (suivi: Suivi, pris: readonly Morceau[]): void => {
+      for (const m of pris) {
+        suivi.consomme.set(m.origine, (suivi.consomme.get(m.origine) ?? 0) + m.montant);
+      }
+    };
+    /**
+     * Un remboursement rend l'argent d'un budget (M10) : d'abord le dépassement que le reste libre avait payé, puis ce que les dépenses ont
+     * consommé, dans l'ordre INVERSE de la consommation (le non confirmé d'abord, par période d'origine décroissante, puis le sûr), jamais
+     * plus que ce qui a été consommé ; l'éventuel excédent (A1) va à la période en cours, toujours sûre. Un remboursement ne rend donc
+     * JAMAIS sûr de l'argent qui ne l'était pas, et revient exactement à la situation où la dépense aurait été plus petite.
+     */
+    const restituer = (suivi: Suivi, montant: Centimes): void => {
+      let reste = montant;
+      const regle = Math.min(suivi.dette, reste);
+      suivi.dette -= regle;
+      reste -= regle;
+      const ordre = [...suivi.consomme.entries()]
+        .filter(([, consomme]) => consomme > 0)
+        .sort(
+          ([a], [b]) => Number(estSure({ origine: a, montant: 0 })) - Number(estSure({ origine: b, montant: 0 })) || b - a,
+        );
+      const rendus: Morceau[] = [];
+      for (const [origine, consomme] of ordre) {
+        const part = Math.min(consomme, reste);
+        if (part > 0) {
+          rendus.push({ origine, montant: part });
+          suivi.consomme.set(origine, consomme - part);
+          reste -= part;
+        }
+      }
+      if (reste > 0) {
+        rendus.push({ origine: index, montant: reste });
+      }
+      suivi.morceaux = fusionnerMorceaux([...suivi.morceaux, ...rendus]);
+      suivi.remboursements += montant;
+    };
     const suiviDe = (budgetId: string): Suivi => {
       const suivi = suivis.get(budgetId);
       if (suivi === undefined) {
@@ -812,6 +1266,7 @@ function construireModele(
           const reglement = prelever(suivi.morceaux, suivi.dette, estSure);
           suivi.morceaux = reglement.reste;
           suivi.dette = reglement.manque;
+          consommer(suivi, reglement.pris);
         }
       } else if (d.vers.genre === 'reste-libre') {
         resteLibre = fusionnerMorceaux([...resteLibre, ...deplace]);
@@ -868,7 +1323,14 @@ function construireModele(
 
     const attribuees = attributions.filter((a) => a.index === index);
     const dateDe = (a: Attribution): DateCivile => (a.rattachee ? periode.debut : a.depense.dateComptee);
-    const jours = [...new Set([...attribuees.filter((a) => a.budgetId !== null).map(dateDe), ...(deplacementsParPeriode[index] ?? []).map((d) => d.date)])].sort();
+    const restitutionsDeLaPeriode = placement.restitutions[index] ?? [];
+    const jours = [
+      ...new Set([
+        ...attribuees.filter((a) => a.budgetId !== null).map(dateDe),
+        ...(deplacementsParPeriode[index] ?? []).map((d) => d.date),
+        ...restitutionsDeLaPeriode.map((x) => x.jour),
+      ]),
+    ].sort();
     for (const jour of jours) {
       // 1. Les dépenses du jour d'abord (M4) : elles consomment le sûr d'abord.
       const parBudget = new Map<string, Centimes>();
@@ -883,6 +1345,7 @@ function construireModele(
         suivi.morceaux = prelevement.reste;
         suivi.dette += prelevement.manque;
         suivi.depense += montant;
+        consommer(suivi, prelevement.pris);
       }
       // 2. Puis les déplacements du jour, dans l'ordre qui les couvre le mieux (tous les ordres sont essayés) : l'heure est inconnue, K17 ne signale que ce qu'AUCUN
       //    ordre ne couvrirait. À égalité, l'ordre des identifiants (le résultat ne dépend jamais de l'ordre de saisie).
@@ -905,6 +1368,17 @@ function construireModele(
         if (prochain !== undefined) {
           appliquer(prochain);
         }
+      }
+      // 3. Puis les remboursements du jour : APRÈS les déplacements, jamais avant (choix prudent : un remboursement ne masque jamais un
+      //    déficit réel, K17 reste possible et « je garde » le lève ; l'heure est inconnue).
+      const rendusDuJour = new Map<string, Centimes>();
+      for (const x of restitutionsDeLaPeriode) {
+        if (x.jour === jour) {
+          rendusDuJour.set(x.budgetId, (rendusDuJour.get(x.budgetId) ?? 0) + x.montant);
+        }
+      }
+      for (const [budgetId, montant] of [...rendusDuJour.entries()].sort()) {
+        restituer(suiviDe(budgetId), montant);
       }
     }
 
@@ -939,6 +1413,8 @@ function construireModele(
         deplacementsSortantsNonConfirmes: suivi.sortantsNonConfirmes,
         disponibleApresDeplacements: disponible + suivi.entrants - suivi.sortants,
         deplacementsNonCouverts: suivi.nonCouverts,
+        remboursements: suivi.remboursements,
+        coutNet: suivi.depense - suivi.remboursements,
       });
     }
     donnees.nonConfirmePorteParLeResteLibre = sommeMorceaux(resteLibre.filter((m) => !estSure(m)));
@@ -949,7 +1425,9 @@ function construireModele(
         [...suivis.values()].reduce((total, s) => total + s.dette, 0) +
         donnees.resteLibreVersBudgets -
         donnees.budgetsVersResteLibre -
-        donnees.apportsVersResteLibre,
+        donnees.apportsVersResteLibre -
+        (placement.parPeriode[index]?.horsBudgetTotal ?? 0) -
+        (placement.parPeriode[index]?.deduitsDesCharges ?? 0),
     );
   }
 
@@ -985,12 +1463,14 @@ function construireModele(
       budgetsRestants: lignes.reduce((total, l) => total + l.restant, 0),
       etatDepenses: sures[index] === true ? 'a-jour' : jusqua === null ? 'non-confirmees' : 'a-jour-jusquau',
       confirmeJusquau: jusqua,
+      remboursements: placement.parPeriode[index] as RemboursementsPeriode,
     };
   });
   return {
     periodes: modelesPeriodes,
     horsPeriodes: horsPeriodes.sort((a, b) => (a.depenseId < b.depenseId ? -1 : a.depenseId > b.depenseId ? 1 : 0)),
     deplacementsHorsPeriodes: deplacementsHorsPeriodes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+    remboursementsHorsPeriodes: placement.horsPeriodes,
   };
 }
 
@@ -1073,6 +1553,9 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
   const budgets = lireBudgets(faitsBudgets);
   const tickets = lireTickets(faitsBudgets);
   const depenses = lireDepenses(faitsBudgets, tickets);
+  const bons = lireBons(faitsBudgets);
+  verifierPaiementsParBon(depenses, bons);
+  const remboursements = lireRemboursements(faitsBudgets, depenses);
   const confirmations = lireConfirmations(faitsBudgets);
   const distinctes = new Set(faitsBudgets.depensesDistinctes ?? []);
   const deplacements = lireDeplacements(faitsBudgets, budgets, faits.regles);
@@ -1157,7 +1640,7 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
       dateDesSaisies.get(s.reference) === true ? { ...s, dansLaPremierePeriode: true } : s,
     ),
     controler: (contexte) => {
-      const construit = construireModele(contexte, budgets, depenses, confirmations, deplacements, dotationsParDebut);
+      const construit = construireModele(contexte, faits.regles, budgets, bons, depenses, remboursements, confirmations, deplacements, dotationsParDebut);
       garde.modele = construit;
       garde.rapprochementsDepenses = [...contexte.rapprochementsDepenses];
       garde.premierePeriodeSansPaieRecue = contexte.premierePeriodeSansPaieRecue;
@@ -1179,9 +1662,18 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
     }
     const d = m.deplacements;
     const apports = d.apportsVersResteLibre + d.apportsVersBudgets;
+    const rp = m.remboursements;
     const gaucheTotal = bilan.revenus + m.cumulesEntrants + apports;
+    // Avec les remboursements (jamais des revenus) : les charges et les dépenses sont comptées NETTES de ce qui leur a été rendu.
     const droiteTotal =
-      bilan.charges + bilan.epargnePrevue + m.depensesDansLesBudgets + m.depensesHorsBudget + m.budgetsRestants + d.budgetsVersEpargne + (bilan.resteLibre ?? 0);
+      bilan.charges -
+      rp.deduitsDesCharges +
+      bilan.epargnePrevue +
+      (m.depensesDansLesBudgets - rp.rendusAuxBudgets) +
+      (m.depensesHorsBudget - rp.horsBudgetTotal) +
+      m.budgetsRestants +
+      d.budgetsVersEpargne +
+      (bilan.resteLibre ?? 0);
     const equation = bilan.resteLibre === null ? null : { gauche: gaucheTotal, droite: droiteTotal, juste: gaucheTotal === droiteTotal };
     // M7 : un déplacement hors du reste libre au-delà de son montant est permis ; le reste libre devient négatif, exact, et un simple
     // avertissement le dit. Jamais de K17 pour le reste libre : c'est le résultat de la période entière, pas une réserve qui se vide.
@@ -1217,6 +1709,7 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
       equation,
       natures: NATURES_DES_MONTANTS,
       deplacements: deplacementsPeriode,
+      remboursements: { ...rp, chargesNettes: bilan.charges - rp.deduitsDesCharges },
     };
     // K15 : le même contrôle que K13, vu depuis le déplacement (aucun doublon de code, mêmes seuils provisoires).
     const incoherences = bilan.incoherences.map((k): Incoherence => {
@@ -1272,6 +1765,11 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
             };
           });
   const { propositions, achoisir } = chercherTickets(faitsBudgets, tickets, depenses);
+  // Temps 2B-3 : coût net de chaque dépense et de chaque charge remboursées, avertissement A1, crédit des bons et des avoirs.
+  const coutsNets = calculerCoutsNets(depenses, remboursements);
+  const coutsNetsCharges = calculerCoutsNetsCharges(faits.regles, remboursements, periodes);
+  ajouterAvertissementsA1(periodes, coutsNets, coutsNetsCharges);
+  const credits = calculerCredits(bons, depenses);
   // K18 : UNE entrée par charge sans catégorie, avec les périodes qu'elle rend « à vérifier » (un seul geste la lève partout).
   const parCharge = new Map<string, ChargeSansCategorie>();
   for (const bilan of periodes) {
@@ -1329,7 +1827,172 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
     deplacementsAnnules: deplacements.filter((x) => x.annule).map((x) => ({ id: x.id, date: x.date, montant: x.montant })),
     rapprochementsDeplacements,
     especesRetirees: especes,
+    coutsNets,
+    coutsNetsCharges,
+    remboursementsHorsPeriodes: garde.modele?.remboursementsHorsPeriodes ?? horsPeriodesDeRemboursements(remboursements),
+    credits: credits.credits,
+    signalementsDesBons: credits.signalements,
   };
+}
+
+// ───────────────────────────── Temps 2B-3 : coûts nets, avertissement A1, crédit des bons ─────────────────────────────
+
+const parDateEtIdDeCout = (a: RemboursementDeCout, b: RemboursementDeCout): number =>
+  a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+
+/** Les remboursements qu'aucune période ne contient quand aucune période n'est calculée : tous sont « avant le début du suivi ». */
+function horsPeriodesDeRemboursements(remboursements: readonly RemboursementLu[]): RemboursementHorsPeriodes[] {
+  return remboursements
+    .filter((r) => !r.supprime)
+    .map((r) => ({ id: r.id, date: r.date, montant: r.montant, motif: 'avant-le-debut-du-suivi' as const }))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** Le coût net d'une dépense : ce qu'elle a coûté, moins TOUS ses remboursements (toutes périodes, hors corbeille). Négatif : « à vérifier » (A1). */
+function calculerCoutsNets(depenses: readonly DepenseLue[], remboursements: readonly RemboursementLu[]): CoutNetDepense[] {
+  const resultat: CoutNetDepense[] = [];
+  for (const depense of depenses) {
+    if (depense.supprimee) {
+      continue;
+    }
+    const liste: RemboursementDeCout[] = remboursements
+      .filter((r) => !r.supprime && r.echeanceCle === null && r.depenseIds.length === 1 && r.depenseIds[0] === depense.id)
+      .map((r) => ({ id: r.id, date: r.date, montant: r.montant }))
+      .sort(parDateEtIdDeCout);
+    if (liste.length === 0) {
+      continue;
+    }
+    const totalRembourse = liste.reduce((total, r) => total + r.montant, 0);
+    const coutNet = depense.totalParts - totalRembourse;
+    resultat.push({ depenseId: depense.id, libelle: depense.libelle, montant: depense.totalParts, remboursements: liste, totalRembourse, coutNet, aVerifier: coutNet < 0 });
+  }
+  return resultat.sort((a, b) => (a.depenseId < b.depenseId ? -1 : a.depenseId > b.depenseId ? 1 : 0));
+}
+
+/** Le coût net d'une charge ou d'un crédit remboursé : ce que la ligne compte dans le bilan, moins ses remboursements (M9). */
+function calculerCoutsNetsCharges(regles: FaitsMoteur['regles'], remboursements: readonly RemboursementLu[], periodes: readonly BilanPeriodeBudgets[]): CoutNetCharge[] {
+  const parCle = new Map<string, RemboursementDeCout[]>();
+  for (const r of remboursements) {
+    if (r.supprime || r.echeanceCle === null) {
+      continue;
+    }
+    parCle.set(r.echeanceCle, [...(parCle.get(r.echeanceCle) ?? []), { id: r.id, date: r.date, montant: r.montant }]);
+  }
+  const lignes = periodes.flatMap((p) => p.lignes);
+  const resultat: CoutNetCharge[] = [];
+  for (const [echeanceCle, liste] of parCle) {
+    liste.sort(parDateEtIdDeCout);
+    const ligne = lignes.find((l) => l.id === echeanceCle);
+    const cle = lireCleEcheance(echeanceCle);
+    const regle = cle === null ? undefined : regles.find((x) => x.id === cle.regleId);
+    const montantCompte = ligne?.montantCompte ?? null;
+    const totalRembourse = liste.reduce((total, r) => total + r.montant, 0);
+    const coutNet = montantCompte === null ? null : montantCompte - totalRembourse;
+    resultat.push({
+      echeanceCle,
+      libelle: ligne?.libelle ?? regle?.libelle ?? echeanceCle,
+      montantCompte,
+      remboursements: liste,
+      totalRembourse,
+      coutNet,
+      aVerifier: coutNet !== null && coutNet < 0,
+    });
+  }
+  return resultat.sort((a, b) => (a.echeanceCle < b.echeanceCle ? -1 : a.echeanceCle > b.echeanceCle ? 1 : 0));
+}
+
+/** Le premier remboursement (dans l'ordre des dates) qui fait dépasser le total remboursé au-delà de ce qui a été payé (A1). */
+function remboursementQuiDepasse(montant: Centimes, liste: readonly RemboursementDeCout[]): RemboursementDeCout | null {
+  let cumul = 0;
+  for (const r of liste) {
+    cumul += r.montant;
+    if (cumul > montant) {
+      return r;
+    }
+  }
+  return null;
+}
+
+/**
+ * A1 : des remboursements supérieurs à ce qui a été payé (R9.5). Tout est compté, rien n'est bloqué ; l'avertissement est donné dans la période
+ * du remboursement qui fait dépasser (s'il est dans une période calculée), et le coût net négatif est dit « à vérifier ».
+ */
+function ajouterAvertissementsA1(periodes: BilanPeriodeBudgets[], coutsNets: readonly CoutNetDepense[], coutsNetsCharges: readonly CoutNetCharge[]): void {
+  const dans = (date: DateCivile): BilanPeriodeBudgets | undefined => periodes.find((p) => comparerDates(p.periode.debut, date) <= 0 && comparerDates(date, p.periode.fin) < 0);
+  const ajouter = (date: DateCivile, avertissement: (periode: DateCivile) => Avertissement): void => {
+    const bilan = dans(date);
+    if (bilan === undefined) {
+      return;
+    }
+    bilan.avertissements.push(avertissement(bilan.periode.debut));
+    bilan.avertissements.sort(
+      (a, b) =>
+        (a.code < b.code ? -1 : a.code > b.code ? 1 : 0) ||
+        (a.message < b.message ? -1 : a.message > b.message ? 1 : 0) ||
+        (JSON.stringify(a.donnees) < JSON.stringify(b.donnees) ? -1 : JSON.stringify(a.donnees) > JSON.stringify(b.donnees) ? 1 : 0),
+    );
+  };
+  for (const c of coutsNets) {
+    const depasse = remboursementQuiDepasse(c.montant, c.remboursements);
+    if (depasse !== null) {
+      ajouter(depasse.date, (periode) => ({
+        code: 'A1',
+        periode,
+        message: `Les remboursements de « ${c.libelle} » (${libelleEuros(c.totalRembourse)}) dépassent ce qui a été payé (${libelleEuros(c.montant)}) : tout est compté, le coût net est négatif. À vérifier.`,
+        donnees: { depenseId: c.depenseId, remboursementId: depasse.id, montant: c.montant, totalRembourse: c.totalRembourse },
+      }));
+    }
+  }
+  for (const c of coutsNetsCharges) {
+    const depasse = c.montantCompte === null ? null : remboursementQuiDepasse(c.montantCompte, c.remboursements);
+    if (depasse !== null && c.montantCompte !== null) {
+      ajouter(depasse.date, (periode) => ({
+        code: 'A1',
+        periode,
+        message: `Les remboursements de la charge « ${c.libelle} » (${libelleEuros(c.totalRembourse)}) dépassent ce qui a été payé (${libelleEuros(c.montantCompte ?? 0)}) : tout est compté, le coût net est négatif. À vérifier.`,
+        donnees: { echeanceCle: c.echeanceCle, remboursementId: depasse.id, montant: c.montantCompte, totalRembourse: c.totalRembourse },
+      }));
+    }
+  }
+}
+
+/**
+ * Le crédit restant de chaque bon et avoir : montant moins ce qui a été utilisé, jamais négatif (K11 quand l'usage le dépasse). C'est une
+ * INFORMATION calculée d'après les saisies : jamais dans le reste libre, jamais un revenu (R9.11). Un bon acheté dont la dépense d'achat est
+ * inconnue est signalé, jamais bloquant : le moteur n'invente aucune dépense.
+ */
+function calculerCredits(bons: readonly BonLu[], depenses: readonly DepenseLue[]): { credits: CreditDeBon[]; signalements: SignalementBon[] } {
+  const credits: CreditDeBon[] = [];
+  const signalements: SignalementBon[] = [];
+  for (const bon of bons) {
+    if (bon.supprime) {
+      continue;
+    }
+    const utilisations = depenses
+      .filter((d) => !d.supprimee && d.bons.some((b) => b.bonId === bon.id))
+      .map((d) => ({ depenseId: d.id, date: d.dateComptee, montant: d.bons.find((b) => b.bonId === bon.id)?.montant ?? 0 }))
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.depenseId < b.depenseId ? -1 : 1));
+    const utilise = utilisations.reduce((total, u) => total + u.montant, 0);
+    credits.push({
+      bonId: bon.id,
+      libelle: bon.libelle,
+      origine: bon.origine,
+      montant: bon.montant,
+      utilise,
+      creditRestant: Math.max(0, bon.montant - utilise),
+      utilisations,
+      depenseAchatId: bon.depenseAchatId,
+      nature: 'calcule-d-apres-les-saisies',
+    });
+    if (bon.origine === 'achete' && (bon.depenseAchatId === null || !depenses.some((d) => !d.supprimee && d.id === bon.depenseAchatId))) {
+      signalements.push({
+        code: 'bon-achete-sans-depense-d-achat',
+        bonId: bon.id,
+        message: `Le bon « ${bon.libelle} » est un bon acheté, mais la dépense qui l'a payé n'est pas connue : saisissez-la pour que l'argent sorti soit compté (le moteur n'invente jamais une dépense).`,
+      });
+    }
+  }
+  return { credits, signalements };
 }
 
 // ───────────────────────────── Les choix de l'utilisateur ─────────────────────────────
