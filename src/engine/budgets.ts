@@ -32,6 +32,7 @@ import {
   type BudgetsPeriode,
   type ChangementDeBudgets,
   NATURES_DES_DEPLACEMENTS,
+  NATURES_DES_REMBOURSEMENTS,
   type ChoixDeplacement,
   type ChoixDepense,
   type ConfirmationDepenses,
@@ -939,6 +940,8 @@ function construireModele(
         deplacementsSortantsNonConfirmes: suivi.sortantsNonConfirmes,
         disponibleApresDeplacements: disponible + suivi.entrants - suivi.sortants,
         deplacementsNonCouverts: suivi.nonCouverts,
+        remboursements: 0,
+        coutNet: suivi.depense,
       });
     }
     donnees.nonConfirmePorteParLeResteLibre = sommeMorceaux(resteLibre.filter((m) => !estSure(m)));
@@ -1217,6 +1220,19 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
       equation,
       natures: NATURES_DES_MONTANTS,
       deplacements: deplacementsPeriode,
+      remboursements: {
+        liste: [],
+        rendusAuxBudgets: 0,
+        deduitsDesDepensesHorsBudget: 0,
+        deduitsDesDepensesNonAttribuees: 0,
+        deduitsDesCharges: 0,
+        depensesNegativesHorsBudget: 0,
+        total: 0,
+        horsBudgetTotal: 0,
+        chargesNettes: bilan.charges,
+        signalements: [],
+        natures: NATURES_DES_REMBOURSEMENTS,
+      },
     };
     // K15 : le même contrôle que K13, vu depuis le déplacement (aucun doublon de code, mêmes seuils provisoires).
     const incoherences = bilan.incoherences.map((k): Incoherence => {
@@ -1329,6 +1345,11 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
     deplacementsAnnules: deplacements.filter((x) => x.annule).map((x) => ({ id: x.id, date: x.date, montant: x.montant })),
     rapprochementsDeplacements,
     especesRetirees: especes,
+    coutsNets: [],
+    coutsNetsCharges: [],
+    remboursementsHorsPeriodes: [],
+    credits: [],
+    signalementsDesBons: [],
   };
 }
 

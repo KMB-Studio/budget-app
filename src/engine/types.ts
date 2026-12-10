@@ -255,7 +255,7 @@ export interface Ligne {
   rattachement: Rattachement | null;
 }
 
-export type CodeAvertissement = 'A3' | 'A4' | 'A5' | 'A6';
+export type CodeAvertissement = 'A1' | 'A3' | 'A4' | 'A5' | 'A6';
 
 export interface Avertissement {
   code: CodeAvertissement;
@@ -297,7 +297,7 @@ export interface ZeroConnu {
   motif: 'mois-non-concerne';
 }
 
-export type CodeIncoherence = 'K1' | 'K2' | 'K4' | 'K8' | 'K10' | 'K12' | 'K13' | 'K14' | 'K15' | 'K16' | 'K17' | 'K18';
+export type CodeIncoherence = 'K1' | 'K2' | 'K4' | 'K8' | 'K10' | 'K11' | 'K12' | 'K13' | 'K14' | 'K15' | 'K16' | 'K17' | 'K18';
 
 /**
  * Une incohérence trouvée à CHAQUE calcul (R19.8). Une période qui en porte une est « à vérifier » : le moteur ne donne
@@ -312,6 +312,9 @@ export type CodeIncoherence = 'K1' | 'K2' | 'K4' | 'K8' | 'K10' | 'K12' | 'K13' 
  *    comptage). L'utilisateur lève le doute en rattachant ou en confirmant que la saisie est distincte ;
  *  - K2 *(temps 2B-1)* : les parts d'une dépense ventilée ne font pas son total déclaré ;
  *  - K8 *(temps 2B-1)* : un même ticket est rattaché à plusieurs dépenses ;
+ *  - K8 *(temps 2B-3, R9.10)* : un même remboursement est lié à plusieurs dépenses ;
+ *  - K11 *(temps 2B-3, R9.8 et R9.11)* : une part payée par bon d'achat ou avoir dépasse le total de la dépense, ou les usages d'un bon
+ *    dépassent son montant (le moteur ne peut plus dire quel argent a vraiment été payé) ;
  *  - K14 *(temps 2B-1, R5.9)* : une dépense (ou une part de dépense) saisie à la main, d'une catégorie de charge, ressemble à une
  *    échéance de cette charge restée libre : le même argent risque d'être compté deux fois (comme K13, côté dépenses) ;
  *  - K15 *(temps 2B-2, R6.3)* : un déplacement du reste libre vers l'épargne ressemble à un versement d'épargne prévu resté libre (même

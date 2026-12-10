@@ -18,6 +18,7 @@ export { appliquerRapprochements, calculerBilans, calculerBilansAvecExtension, p
 export type { ChoixRapprochement, ContexteExtension, ExtensionCalcul, SaisieDepense } from './calcul.ts';
 export type * from './types.ts';
 export { appliquerChoixDepenses, appliquerChoixDeplacements, calculerBilansAvecBudgets, comparerBudgets, incoherencesDe } from './budgets.ts';
-export { NATURES_DES_DEPLACEMENTS, NATURES_DES_MONTANTS } from './budgets-types.ts';
+export { NATURES_DES_DEPLACEMENTS, NATURES_DES_MONTANTS, NATURES_DES_REMBOURSEMENTS } from './budgets-types.ts';
+export { repartirAuPlusGrandReste, ventilerArgentPaye } from './remboursements.ts';
 export { libelleEuros } from './deplacements.ts';
 export type * from './budgets-types.ts';
