@@ -155,3 +155,7 @@ Toujours **0 € de frais supplémentaires**, **aucune connexion bancaire**, **a
 ## 9. Mise à jour du 10 décembre 2026 (15 h 38 UTC) — lot 2B-3 autorisé et programmé
 
 Le propriétaire a validé **M8 à M13 = A, A, A, A, A, A** et le **sixième point de vigilance obligatoire** (double comptage lié aux remboursements, bons et avoirs), et **autorisé la programmation du lot 2B-3 seul**. Le lot 2B-4 n'est **pas** commencé. Détail : `docs/lot-2b-3-points-de-modele.md` (dont la **correction de M10** trouvée par la vérification demandée), `docs/moteur-etape-2b3.md`, `docs/etape-2b3-recette.md`. **Six points de vigilance** désormais obligatoires avant tout raccordement du moteur.
+
+## 10. Mise à jour du 10 décembre 2026 (17 h 01 UTC) — lot 2B-3 clos, lot 2B-4 autorisé seul (vérifications)
+
+Le propriétaire a **clos officiellement le lot 2B-3** (pull request n°16 fusionnée, `main` vert), validé le cahier V1.25 et **autorisé le lot 2B-4 seul** : rejeu des 42 scénarios et des 3 cas particuliers, chaînes complexes de déplacements, revue de la limite de six déplacements avec mesures sur téléphone, remboursements partiels et successifs, déplacements intermédiaires, confirmations, conservation de l'origine des sommes non confirmées, jamais de déficit masqué, un million de situations. **Aucun code du moteur n'a été modifié** (aucun défaut trouvé) ; 63 tests ajoutés (928) ; limite de six toujours provisoire, décision du propriétaire attendue ; fiche : `docs/etape-2b4-recette.md`. **Le temps 2C n'est pas commencé.**
