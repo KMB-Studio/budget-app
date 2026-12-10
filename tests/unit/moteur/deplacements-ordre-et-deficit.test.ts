@@ -93,8 +93,12 @@ function tirer(graine: number, maximum = 4): Cas {
 
 const k17 = (r: ResultatBudgets): number => bilanDu(r, JANVIER).incoherences.filter((k) => k.code === 'K17').length;
 
+// Plusieurs milliers de situations par test : sur le serveur de contrôle (54 fichiers de tests en parallèle) le premier dépasse les 5 secondes
+// par défaut (constaté le 9 décembre 2026 sur `main`, après la fusion de la n°14). Même convention que les autres tests de propriétés.
+const DELAI = 300_000;
+
 describe('2B-2 — l\'ordre des déplacements entre eux le même jour ne masque JAMAIS un déficit réel', () => {
-  it('K17 est donnée EXACTEMENT quand aucun ordre ne couvre tout (4 000 situations de 1 à 5 déplacements, tous les ordres essayés, identifiants renommés) ; sinon l\'argent est là, à un moment, dans un ordre possible', () => {
+  it('K17 est donnée EXACTEMENT quand aucun ordre ne couvre tout (4 000 situations de 1 à 5 déplacements, tous les ordres essayés, identifiants renommés) ; sinon l\'argent est là, à un moment, dans un ordre possible', { timeout: DELAI }, () => {
     let faisables = 0;
     let infaisables = 0;
     for (let graine = 1; graine <= 4000; graine += 1) {
@@ -125,7 +129,7 @@ describe('2B-2 — l\'ordre des déplacements entre eux le même jour ne masque 
     expect(infaisables).toBeGreaterThan(300);
   });
 
-  it('un déficit réel (le solde net d\'un budget est négatif) apparaît TOUJOURS : dépassement exact payé par le reste libre, alerte K17, aucun reste libre affiché', () => {
+  it('un déficit réel (le solde net d\'un budget est négatif) apparaît TOUJOURS : dépassement exact payé par le reste libre, alerte K17, aucun reste libre affiché', { timeout: DELAI }, () => {
     let deficits = 0;
     for (let graine = 1; graine <= 2500; graine += 1) {
       const { soldes, moves, b } = tirer(graine);
@@ -146,7 +150,7 @@ describe('2B-2 — l\'ordre des déplacements entre eux le même jour ne masque 
     expect(deficits).toBeGreaterThan(300);
   });
 
-  it('les CHIFFRES ne dépendent jamais de l\'ordre : renommer les identifiants (donc l\'ordre des égalités) ne change ni restants, ni dépassements, ni reste libre, ni la présence d\'une alerte', () => {
+  it('les CHIFFRES ne dépendent jamais de l\'ordre : renommer les identifiants (donc l\'ordre des égalités) ne change ni restants, ni dépassements, ni reste libre, ni la présence d\'une alerte', { timeout: DELAI }, () => {
     for (let graine = 1; graine <= 3000; graine += 1) {
       const { moves, b } = tirer(graine, 5);
       if (moves.length < 2) {
@@ -186,7 +190,7 @@ describe('2B-2 — l\'ordre des déplacements entre eux le même jour ne masque 
     }
   });
 
-  it('au-delà de six déplacements à la même date (limite écrite) : l\'ordre est glouton, JAMAIS de déficit masqué (pas d\'alerte ⇒ un ordre couvre tout), un déficit net est toujours signalé', () => {
+  it('au-delà de six déplacements à la même date (limite écrite) : l\'ordre est glouton, JAMAIS de déficit masqué (pas d\'alerte ⇒ un ordre couvre tout), un déficit net est toujours signalé', { timeout: DELAI }, () => {
     let sansAlerte = 0;
     for (let graine = 1; graine <= 400; graine += 1) {
       const { soldes, moves, b } = tirer(graine * 31 + 7, 9);
@@ -251,7 +255,7 @@ function geler<T>(valeur: T): T {
 }
 
 describe('2B-2 — les opérations ENREGISTRÉES ne sont jamais modifiées (ni date, ni montant, ni sens, ni identifiant)', () => {
-  it('2 000 situations : faits entièrement gelés (toute modification lèverait une erreur) ; chaque déplacement du résultat est EXACTEMENT celui qui a été saisi ; aucun n\'est perdu, ajouté ni déplacé de date', () => {
+  it('2 000 situations : faits entièrement gelés (toute modification lèverait une erreur) ; chaque déplacement du résultat est EXACTEMENT celui qui a été saisi ; aucun n\'est perdu, ajouté ni déplacé de date', { timeout: DELAI }, () => {
     for (let graine = 1; graine <= 2000; graine += 1) {
       const { moves, b } = tirer(graine);
       if (moves.length === 0) {
