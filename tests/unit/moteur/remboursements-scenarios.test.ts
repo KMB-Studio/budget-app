@@ -184,7 +184,6 @@ describe('2B-3 — M12, un remboursement sur une dépense en plusieurs parts (ti
     { categorie: 'achats personnels', montant: E('15,00') },
     { categorie: 'vetements', montant: E('12,50') },
   ];
-  const payes = ventilerArgentPaye(lignes, E('20,00'));
   const ticket = ventilee(
     'ticket',
     '2027-01-12',
@@ -198,7 +197,7 @@ describe('2B-3 — M12, un remboursement sur une dépense en plusieurs parts (ti
   const lebon = bon('cadeau', 'cadeau', E('20,00'));
 
   it('S-212 — ticket de 92,50 € payé 20,00 € par bon et 72,50 € par carte : UNE dépense de 72,50 €, ventilée 50,94 + 11,76 + 9,80 ; restants 449,06 / 48,24 / 140,20 ; reste libre 322,32 €', () => {
-    expect(payes).toEqual([E('50,94'), E('11,76'), E('9,80')]);
+    expect(ventilerArgentPaye(lignes, E('20,00'))).toEqual([E('50,94'), E('11,76'), E('9,80')]);
     const r = calcul({ depenses: [ticket], bons: [lebon] });
     expect([ligneDe(r, JANVIER, 'courses').restant, ligneDe(r, JANVIER, 'achats-personnels').restant, ligneDe(r, JANVIER, 'vetements').restant]).toEqual([
       E('449,06'),
@@ -256,7 +255,8 @@ describe('2B-3 — bons d\'achat et avoirs, moyens de paiement (R9.6, R9.11, M13
   it('CP-08 — le même bon ACHETÉ 20,00 € : 20,00 + 30,00 = 50,00 € au total, comptés UNE seule fois (dépense à l\'achat hors budget, puis 30,00 € de courses) ; reste libre 302,32 €', () => {
     const r = calcul({
       depenses: [
-        depense('achat-bon', '2027-01-03', E('20,00'), null),
+        // Une catégorie est donnée à l'achat du bon : sans catégorie, 20,00 € ressemblerait à l'échéance « Téléphone » (19,99 €) et K14 (déjà validée) le proposerait au rapprochement.
+        depense('achat-bon', '2027-01-03', E('20,00'), 'cadeaux'),
         depense('courses1', '2027-01-10', E('30,00'), 'courses', { montant: E('50,00'), paiementsParBon: [{ bonId: 'b', montant: E('20,00') }] }),
       ],
       bons: [bon('b', 'achete', E('20,00'), '2027-01-03', { depenseAchatId: 'achat-bon' })],

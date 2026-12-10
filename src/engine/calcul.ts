@@ -713,6 +713,8 @@ export interface ContexteExtension {
    * provisoire que le temps 2A ouvre au début du suivi (R2.4, fin seulement prévue). Elle ne doit jamais être présentée comme un cycle réel.
    */
   premierePeriodeSansPaieRecue: boolean;
+  /** Pour chaque échéance placée dans une période affichée : le rang de cette période (temps 2B-3 : un remboursement de charge ne se rattache qu'à une échéance existante). */
+  periodeParCle: ReadonlyMap<string, number>;
 }
 
 /**
@@ -1003,6 +1005,7 @@ export function calculerBilansAvecExtension(faits: FaitsMoteur, options: Options
     anomalies,
     rapprochementsDepenses,
     premierePeriodeSansPaieRecue,
+    periodeParCle,
   });
   if (supplement !== undefined && supplement.surResteLibre.length !== periodes.length) {
     throw new ErreurMoteur('Une extension du calcul doit donner, pour chaque période, ce que le reste libre paie en plus.');
