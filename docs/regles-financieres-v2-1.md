@@ -1,5 +1,7 @@
 # KOMBIEN — Règles de calcul V2.1
 
+> **Révision des libellés d'affichage du 11 décembre 2026 (décision du propriétaire, 15 h 36 UTC ; alignement autorisé à 16 h 26 UTC) : « Il vous reste pour finir le mois » devient « Il vous reste » + « jusqu'au [date de fin de la période choisie] » ; « Montant estimé selon vos informations » devient « Montant estimé d'après vos saisies. Ce n'est pas votre solde bancaire. » ; les formulations « à dépenser librement » et « Combien puis-je dépenser en plus… » sont reformulées sans inciter à dépenser. AUCUN calcul, AUCUNE règle de fiabilité n'est modifié.** Voir `docs/decisions.md` et `docs/accessibilite-cognitive-et-formulations.md`.
+
 > *Copie, dans le dépôt, du document validé par le propriétaire le 8 décembre 2026 (règles V2.1, révision b). Les tests du moteur financier (`tests/unit/moteur/`) vérifient ces règles ; en cas de doute, c'est ce document qui fait foi, avec les corrections C1 à C7 de `docs/decisions.md`.*
 
 
@@ -108,7 +110,7 @@ Neuf points, numérotés **V2-1 à V2-9** et expliqués dans la note de relectur
 
 | Mot | Ce que cela veut dire |
 |---|---|
-| **Reste libre** (noté L) | Ce qui reste **à dépenser librement** une fois retirés vos charges, vos budgets réservés et votre épargne prévue. C'est le montant « **Il vous reste pour finir le mois** ». **Une estimation, pas votre solde de banque.** |
+| **Reste libre** (noté L) | Ce qui reste une fois retirés vos charges, vos budgets réservés et votre épargne prévue. C'est le montant « **Il vous reste** ». **Une estimation, pas votre solde de banque.** |
 | **Argent restant à ce jour** | L'argent **reçu** moins l'argent **déjà sorti**, d'après ce que vous avez confirmé. **Il ne tient pas compte de ce qui reste à payer.** Voir R18 |
 | **Reste prévisionnel de fin de période** | Ce qu'il **restera à la fin de la période** si tout ce qui est prévu se passe comme prévu et **si vous ne dépensez plus rien** dans vos budgets. **Budgets restants compris.** Voir R18 |
 | **Période** | La durée suivie : mois civil, jour choisi, ou de paie à paie |
@@ -614,7 +616,7 @@ Neuf points, numérotés **V2-1 à V2-9** et expliqués dans la note de relectur
 
 ### R17 — Présentation des montants et identité visuelle *(D3, C4, Q8 ; cahier §14)*
 
-1. **Écran d'accueil** *(D3, validé)* : gros montant « **Il vous reste pour finir le mois** » ; dessous « **Montant estimé selon vos informations** » (**dans tous les cas où un montant est affiché**) ; lien « **Comprendre ce montant** ». Si l'appli a des budgets : « **En plus de vos budgets réservés** ».
+1. **Écran d'accueil** *(D3, modifié le 11 décembre 2026)* : « **Il vous reste** » ; gros montant ; « **jusqu'au [date de fin de la période choisie]** » (la date s'adapte à la période ; dite « prévue » quand la fin est une prévision ; aucune date en période provisoire) ; dessous « **Montant estimé d'après vos saisies.** » et « **Ce n'est pas votre solde bancaire.** » (**dans tous les cas où un montant est affiché**) ; lien « **Comprendre ce montant** ». Si l'appli a des budgets : « **En plus de vos budgets réservés** ». **Aucun montant n'est affiché quand les règles de calcul ne le permettent pas** (R19). *Présentation définitive construite avec le propriétaire à l'étape 3.*
 2. **Texte de « Comprendre ce montant »** *(C4 et Q8 combinés, à relire)* : « Ce montant est calculé à partir des revenus, des charges et des dépenses que vous avez renseignés. Il ne correspond pas forcément à l'argent réellement disponible sur votre compte bancaire. Si une information manque ou est estimée, nous l'indiquons. » *(« garantie de trésorerie » est abandonné.)*
 3. **Dans le détail dépliable** : d'où vient le montant, ligne par ligne ; les **trois montants** de R18, chacun avec sa définition courte ; le **niveau de fiabilité** en toutes lettres ; **ce qui manque** et **ce qui est estimé** ; le **report non confirmé** à part.
 4. **États affichés (jamais la couleur seule)** : « Calculé avec des montants confirmés » (certain) · « Calculé avec des montants attendus ou estimés » (probable) · « Calcul partiel : il manque vos charges » (insuffisant) · « À vérifier : … » (incohérence). Une borne s'affiche « **Au plus 800,00 €** » ou « **Au moins 200,00 €** », **jamais** « 800,00 € disponibles ».
@@ -634,7 +636,7 @@ Neuf points, numérotés **V2-1 à V2-9** et expliqués dans la note de relectur
    |---|---|---|---|
    | **Argent restant à ce jour** | « Quel argent me reste-t-il aujourd'hui, d'après ce que j'ai confirmé ? » | **Ce qui est reçu − ce qui est déjà sorti** (charges payées, dépenses, versements d'épargne réalisés), report et sommes déjà réservées des périodes précédentes compris. **Ne tient pas compte de ce qui reste à payer** | 1 925,00 € |
    | **Reste prévisionnel de fin de période** | « Combien me restera-t-il à la fin si tout se passe comme prévu et que je ne dépense plus rien dans mes budgets ? » | Argent restant à ce jour **+ revenus encore attendus − charges encore à payer − épargne encore à verser**. **Budgets restants compris** | 1 157,32 € |
-   | **Reste libre** (« **Il vous reste pour finir le mois** ») | « Combien puis-je dépenser **en plus** de tout ce qui est déjà prévu ou réservé ? » | **Reste prévisionnel − budgets restants** (provisions comprises) | 297,32 € |
+   | **Reste libre** (« **Il vous reste** ») | « Quel montant vous reste-t-il, **en plus** de tout ce qui est déjà prévu ou réservé ? » | **Reste prévisionnel − budgets restants** (provisions comprises) | 297,32 € |
 
 2. **Chaîne exacte** : argent restant à ce jour → *(+ revenus à venir − charges à venir − épargne à venir)* → **reste prévisionnel** → *(− budgets restants)* → **reste libre**. Le reste libre est **toujours inférieur ou égal** au reste prévisionnel, puisqu'un budget restant n'est jamais négatif.
 3. **À l'écran** : l'**Accueil** ne montre que le **reste libre** (D3). Les deux autres ne figurent que dans « **Comprendre ce montant** », présentés **en chaîne**, jamais sous le même nom, jamais additionnés (« Argent restant à ce jour » **n'est pas** « disponible »).
@@ -665,7 +667,7 @@ Neuf points, numérotés **V2-1 à V2-9** et expliqués dans la note de relectur
    | **Probable** | Il y a des montants **attendus ou estimés**, **ou des dépenses non confirmées**, mais **rien ne manque** et rien n'est incohérent | Le montant, « calculé avec des montants attendus ou estimés » (et « d'après vos dépenses saisies » si elles ne sont pas à jour) |
    | **Insuffisant** | Il **manque** une information (montant inconnu, catégorie à compléter), ou une **incohérence** a été trouvée | **Aucun montant unique** : soit une borne justifiée, soit « calcul partiel », soit « à vérifier » |
 
-   **Le libellé de D3 « Montant estimé selon vos informations » reste affiché dans tous les cas où un montant est affiché**, quel que soit le niveau.
+   **Les mentions « Montant estimé d'après vos saisies. » et « Ce n'est pas votre solde bancaire. » (qui remplacent le libellé de D3 « Montant estimé selon vos informations ») restent affichées dans tous les cas où un montant est affiché**, quel que soit le niveau.
 
    **Dépenses qui peuvent ne pas avoir été saisies** *(précision P4, à valider)* : tant que les dépenses d'une période ne sont pas **à jour à la date du calcul** (R11.10), le montant est **« probable » au mieux** et l'écran ajoute **« d'après vos dépenses saisies »** : une dépense oubliée ne peut que **baisser** le reste libre. Cela **ne rend jamais** un montant « insuffisant » à lui seul (sinon aucun montant ne serait jamais affiché).
 3. **Complétude des catégories** : les quatre catégories de faits — **revenus, charges (crédits compris), épargne prévue, budgets** — sont chacune **complète**, **à compléter**, **je ne sais pas**, **je préfère ne pas répondre** ou **plus tard**. **Par défaut, une catégorie est « à compléter »** : l'appli ne suppose jamais que la liste est finie. **« C'est tout » ou « aucun »** la rend **complète** (une catégorie sans ligne déclarée « aucun » est un **zéro connu**). Tout autre état est un **manque**.

@@ -1,5 +1,7 @@
 # Fiche de relecture — étape 2, temps 2B, lot 2B-4 (chaîne complète et preuves finales)
 
+> **Mise à jour du 11 décembre 2026 : pull request n°17 fusionnée par le propriétaire ; lot 2B-4 OFFICIELLEMENT CLOS (15 h 49 UTC, confirmé à 16 h 26 UTC) avec toutes ses réserves. Limite de six déplacements : option A retenue (10 décembre, 20 h 31 UTC), PROVISOIRE, mesure sur le Samsung du propriétaire OBLIGATOIRE avant toute décision définitive.** Le texte ci-dessous est la fiche d'origine, conservée.
+
 **À lire en 5 minutes.** Ce lot **ne change aucun code du moteur** : aucun défaut n'a été trouvé, donc rien n'a été « corrigé ». Il ajoute des **tests** (63) et des **mesures**, et il rend compte. Rien ne change dans l'application. Le temps 2C n'est **pas** commencé.
 
 ## 1. Ce que tu peux vérifier sans rien installer
