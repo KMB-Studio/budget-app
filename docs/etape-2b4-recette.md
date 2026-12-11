@@ -1,6 +1,6 @@
 # Fiche de relecture — étape 2, temps 2B, lot 2B-4 (chaîne complète et preuves finales)
 
-> **Mise à jour du 11 décembre 2026 : pull request n°17 fusionnée par le propriétaire ; lot 2B-4 OFFICIELLEMENT CLOS (15 h 49 UTC, confirmé à 16 h 26 UTC) avec toutes ses réserves. Limite de six déplacements : option A retenue (10 décembre, 20 h 31 UTC), PROVISOIRE, mesure sur le Samsung du propriétaire OBLIGATOIRE avant toute décision définitive.** Le texte ci-dessous est la fiche d'origine, conservée.
+> **Mise à jour du 11 décembre 2026 : pull request n°17 fusionnée par le propriétaire ; lot 2B-4 OFFICIELLEMENT CLOS (15 h 49 UTC, confirmé à 16 h 26 UTC) avec toutes ses réserves. Limite de six déplacements : option A retenue (10 décembre, 20 h 31 UTC), PROVISOIRE, mesure sur le Samsung du propriétaire OBLIGATOIRE avant toute décision définitive. Mise à jour du 11 décembre 2026 (16 h 51 UTC) : mesure faite sur son Samsung, limite de six VALIDÉE par le propriétaire, sans jamais limiter le nombre de déplacements saisis (résultats exacts : `docs/decisions.md`).** Le texte ci-dessous est la fiche d'origine, conservée.
 
 **À lire en 5 minutes.** Ce lot **ne change aucun code du moteur** : aucun défaut n'a été trouvé, donc rien n'a été « corrigé ». Il ajoute des **tests** (63) et des **mesures**, et il rend compte. Rien ne change dans l'application. Le temps 2C n'est **pas** commencé.
 
@@ -84,7 +84,7 @@ Résultats de ma session, sur le code de la pull request, **le 10 décembre 2026
 
 ## 8. Limites connues
 
-- **Aucune mesure sur un vrai téléphone** (section 4) ; la limite de six reste **provisoire** tant que tu n'as pas décidé.
+- **Aucune mesure sur un vrai téléphone** (section 4) ; la limite de six reste **provisoire** tant que tu n'as pas décidé. *(Fiche d'origine. Mise à jour du 11 décembre 2026, 16 h 51 UTC : mesure faite sur ton Samsung, limite de six validée par toi ; un seul téléphone testé, d'autres appareils resteront utiles.)*
 - Au-delà de six déplacements le même jour : **alerte K17 parfois inutile**, jamais de déficit masqué.
 - Le reste libre ne se reporte pas et l'épargne n'a pas de solde **avant le temps 2C** (non commencé).
 - Les chiffres viennent de **tes documents** ; la cohérence avec **de vraies saisies** n'est pas prouvée.
