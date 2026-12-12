@@ -32,13 +32,16 @@ function verifierP18P19(resultat: ResultatReport, r: FaitsReport): string[] {
     if (declarationRetenue(r.declarations ?? [], bilan.periode.debut) === undefined && rep.principal > (rep.propre ?? 0) + avant.principal + ajust) {
       problemes.push(`${nom} : P-18, un déficit a disparu du principal (principal ${rep.principal} > propre ${String(rep.propre)} + principal précédent ${avant.principal} + ajustements ${ajust})`);
     }
-    if (declarationRetenue(r.declarations ?? [], precedent.periode.debut) === undefined) {
+    if (declarationRetenue(r.declarations ?? [], bilan.periode.debut) !== undefined || declarationRetenue(r.declarations ?? [], precedent.periode.debut) !== undefined) {
+      // Une déclaration (de cette période ou de la précédente) a tout remplacé : plus rien n'est non confirmé AVANT cette période.
+      if (rep.nonConfirme !== 0) {
+        problemes.push(`${nom} : P-19, une déclaration a tout remplacé, le non confirmé devrait être 0`);
+      }
+    } else {
       const attendu = avant.nonConfirme + Math.max(avant.propre ?? 0, 0);
       if (rep.nonConfirme !== attendu) {
         problemes.push(`${nom} : P-19, le non confirmé est ${rep.nonConfirme} au lieu de ${attendu} (il ne baisse jamais sans confirmation)`);
       }
-    } else if (rep.nonConfirme !== 0) {
-      problemes.push(`${nom} : P-19, la déclaration de la période précédente a tout remplacé, le non confirmé devrait être 0`);
     }
   }
   return problemes;

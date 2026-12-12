@@ -119,7 +119,8 @@ describe('2C-1 — ce qui est hors des périodes calculées est listé, jamais p
   });
 
   it('la même déclaration, quand le calcul s\'allonge jusqu\'à sa période : elle est prise en compte (rien n\'a été perdu)', () => {
-    const r: FaitsReport = { declarations: [declaration('d4', MOIS(4), E('1 000,00'), null)] };
+    // Calculé 1 289,28 € à la fin du mois 4 : l'utilisateur dit 1 000,00 €, l'ajustement visible figé est − 289,28 €.
+    const r: FaitsReport = { declarations: [declaration('d4', MOIS(4), E('1 000,00'), -E('289,28'))] };
     expect(calculerR(f, b, r, 3).declarationsHorsPeriodes.map((d) => d.id)).toEqual(['d4']);
     const long = calculerR(f, b, r, 4);
     expect(long.declarationsHorsPeriodes).toEqual([]);
@@ -198,7 +199,7 @@ describe('2C-1 — P-9 : le report ne modifie jamais ses entrées ; P-3 : l\'ord
     const { f, b } = jeuDeDepart({ depenses: [gros] });
     const avec = calculerR(f, b, faitsReport(), 4);
     const sans = calculerBilansAvecBudgets(f, b, jusquaMois(4));
-    const { periodes: periodesAvec, declarationsHorsPeriodes: _d, traitementsHorsPeriodes: _t, ...resteAvec } = avec;
+    const { periodes: periodesAvec, declarationsHorsPeriodes: _d, traitementsHorsPeriodes: _t, confirmationsHorsPeriodes: _c, ...resteAvec } = avec;
     const { periodes: periodesSans, ...resteSans } = sans;
     expect(resteAvec).toEqual(resteSans);
     expect(periodesAvec.map(({ report: _r, ...bilan }) => bilan)).toEqual(periodesSans);
@@ -330,13 +331,15 @@ describe('2C-1 — le report traverse un changement de type de période sans rie
     expect(verifierInvariantsReport(f, jeu.b, {}, r, options)).toEqual([]);
     expect(r.periodes.map((p) => p.periode.debut)).toContain('2027-03-15');
     for (const p of r.periodes) {
-      expect(p.report.continuite.juste).toBe(true);
+      expect(p.report.continuite?.juste).toBe(true);
     }
   });
 
   it('une déclaration sur la période courte et une autre après le changement : chacune remet le report à ce que l\'utilisateur a dit', () => {
-    const d1 = declaration('d1', '2027-03-01', E('100,00'), null);
-    const d2 = declaration('d2', '2027-05-15', E('800,00'), null);
+    // Période courte du 1er au 14 mars : calculé − 2 178,06 € (644,64 € reportés − 2 822,70 € de reste libre propre), l'utilisateur dit 100,00 €.
+    const d1 = declaration('d1', '2027-03-01', E('100,00'), E('2 278,06'));
+    // Au 15 mai : 100,00 € confirmés + 3 × 322,32 € non confirmés = 1 066,96 € calculés, l'utilisateur dit 800,00 €.
+    const d2 = declaration('d2', '2027-05-15', E('800,00'), -E('266,96'));
     const r = calculerBilansAvecReport(f, jeu.b, { declarations: [d1, d2] }, options);
     expect(verifierInvariantsReport(f, jeu.b, { declarations: [d1, d2] }, r, options)).toEqual([]);
     expect(rapportDe(r, '2027-03-01').report.total).toBe(E('100,00'));

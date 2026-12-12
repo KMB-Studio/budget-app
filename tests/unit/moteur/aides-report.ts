@@ -85,12 +85,17 @@ export function resume(resultat: ResultatReport, debut: DateCivile): Resume {
   return { principal, nonConfirme, aVerifier, total };
 }
 
+/** Comme `sansHistorique`, et sans l'instant des déclarations (deux déclarations identiques faites à des instants différents donnent les mêmes chiffres). */
+export function sansInstants(resultat: ResultatReport): unknown {
+  return JSON.parse(JSON.stringify(sansHistorique(resultat), (cle, valeur: unknown) => (cle === 'faiteLe' ? undefined : valeur))) as unknown;
+}
+
 export const partsDe = (parts: readonly PartReport[]): string[] => parts.map((p) => `${p.origine}|${p.statut}|${p.montant}`).sort();
 
 /** Le résultat sans ce qui n'est QUE l'historique des déclarations (pour comparer « annulée » et « jamais saisie »). */
 export function sansHistorique(resultat: ResultatReport): unknown {
   return JSON.parse(
-    JSON.stringify(resultat, (cle, valeur: unknown) => (cle === 'historique' || cle === 'declarationsHorsPeriodes' || cle === 'traitementsHorsPeriodes' ? undefined : valeur)),
+    JSON.stringify(resultat, (cle, valeur: unknown) => (cle === 'historique' || cle === 'declarationsHorsPeriodes' || cle === 'traitementsHorsPeriodes' || cle === 'confirmationsHorsPeriodes' ? undefined : valeur)),
   ) as unknown;
 }
 
@@ -131,15 +136,17 @@ export function simulerReference(entrees: readonly EntreeReference[]): SortieRef
   for (const e of entrees) {
     if (inconnu || e.propre === null) {
       if (e.declaration !== undefined) {
+        // Rien à comparer : la chaîne repart de ce que l'utilisateur dit (sûr s'il est positif, déficit s'il est négatif), sans ajustement ni écart.
         sure = Math.max(e.declaration.montant, 0);
         deficits = Math.min(e.declaration.montant, 0);
         nonConfirme = 0;
         aVerifier = 0;
         inconnu = false;
+        sorties.push({ principal: e.declaration.montant, nonConfirme: 0, aVerifier: 0, total: e.declaration.montant, ecart: 0, calcule: null });
       } else {
         inconnu = true;
+        sorties.push({ principal: null, nonConfirme: null, aVerifier: null, total: null, ecart: 0, calcule: null });
       }
-      sorties.push({ principal: null, nonConfirme: null, aVerifier: null, total: null, ecart: 0, calcule: null });
       continue;
     }
     let propre = 0;

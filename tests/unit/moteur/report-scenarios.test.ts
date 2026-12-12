@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Deplacement, FaitsBudgets, FaitsMoteur, FaitsReport, RegleRecurrente } from '../../../src/engine/index';
 import { E, faits, mensuelle, regle } from './aides';
 import { budget, depense, reglesJeuDeDepart } from './aides-budgets';
-import { bud, deplacement, EPARGNE, RESTE_LIBRE } from './aides-deplacements';
-import { calculerR, declaration, FIN, jeuDeDepart, MOIS, nonReporte, partsDe, rapportDe, resume, sansHistorique, verifierInvariantsReport } from './aides-report';
+import { deplacement, EPARGNE, RESTE_LIBRE } from './aides-deplacements';
+import { calculerR, declaration, FIN, jeuDeDepart, MOIS, nonReporte, partsDe, rapportDe, resume, sansHistorique, sansInstants, verifierInvariantsReport } from './aides-report';
 
 // LOT 2C-1 — SCÉNARIOS DU REPORT. Tests écrits AVANT le code (méthode du 9 décembre 2026) : chaque chiffre attendu vient de
 // `docs/temps-2c-scenarios.md` (S-230 à S-267, validés dans leur principe le 12 décembre 2026) ou de `docs/scenarios-etape-2.md`
@@ -187,7 +187,7 @@ describe('2C-1 — S-233, S-255, S-256, S-257, S-267 : confirmations, correction
   it('S-233 (a) : on confirme le mois 1 APRÈS avoir vécu les mois 2 et 3 : même état exactement que S-231 (aucun mois postérieur confirmé entre-temps)', () => {
     const alheure = calculer(3, {}, { declarations: [d1] });
     const tard = calculer(3, {}, { declarations: [{ ...d1, faiteLe: t('2027-03-31') }] });
-    expect(sansHistorique(tard)).toEqual(sansHistorique(alheure));
+    expect(sansInstants(tard)).toEqual(sansInstants(alheure));
     expect(resume(tard, MOIS(3))).toEqual({ principal: E('622,32'), nonConfirme: E('322,32'), aVerifier: 0, total: E('944,64') });
   });
 
@@ -276,7 +276,7 @@ describe('2C-1 — S-233, S-255, S-256, S-257, S-267 : confirmations, correction
     const avec = calculer(3, { depenses: [gros], deplacements: [dep] }, { declarations: [d1] });
     const sansConf = calculer(3, { depenses: [gros], deplacements: [dep] }, { declarations: [{ ...d1, annulee: true }] });
     expect(rapportDe(avec, MOIS(3)).budgets.deplacements).toEqual(rapportDe(sansConf, MOIS(3)).budgets.deplacements);
-    expect(resume(sansConf, MOIS(3)).total - resume(avec, MOIS(3)).total).toBe(E('22,32'));
+    expect(resume(sansConf, MOIS(3)).total! - resume(avec, MOIS(3)).total!).toBe(E('22,32'));
   });
 });
 
