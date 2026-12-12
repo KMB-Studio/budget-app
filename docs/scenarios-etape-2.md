@@ -511,7 +511,7 @@
 |---|---|---|
 | **Argent restant à ce jour** | 3 500,00 − 1 500,00 − 50,00 − 25,00 | **1 925,00 €** |
 | **Reste prévisionnel de fin de période** | 1 925,00 − 567,68 (charges à venir) − 200,00 (épargne à verser) | **1 157,32 €** |
-| **Reste libre** (« Il vous reste pour finir le mois ») | 1 157,32 − 860,00 (budgets encore réservés : 910,00 − 50,00) | **297,32 €** |
+| **Reste libre** (« Il vous reste ») | 1 157,32 − 860,00 (budgets encore réservés : 910,00 − 50,00) | **297,32 €** |
 
 **Le report suivant est le reste libre** (**297,32 €**), **jamais** le reste prévisionnel : les **860,00 €** de budgets restants continuent comme **cumulés**. *Rien n'est compté deux fois.* *Tests : R18 ; la chaîne exacte ; S-03.*
 

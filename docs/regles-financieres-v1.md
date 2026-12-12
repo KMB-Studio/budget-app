@@ -1,6 +1,7 @@
 > **Document de référence copié depuis l'étape 0 (4 décembre 2026).** Les règles R1 à R17 et les questions Q1 à Q9 sont validées.
 > Les corrections **C1 à C7** (voir [decisions.md](decisions.md)) **priment** sur ce texte ; la version 2 qui les intègre est en préparation.
 > Les passages qui parlent d'attente de validation ou de « programme de contrôle non conservé » sont dépassés (C5 : les tests financiers seront conservés dans le dépôt).
+> **Libellés d'affichage remplacés le 11 décembre 2026** (décision du propriétaire) : « Il vous reste pour finir le mois » devient « **Il vous reste** » + « jusqu'au [date de fin de la période choisie] » ; « Montant estimé selon vos informations » devient « **Montant estimé d'après vos saisies. Ce n'est pas votre solde bancaire.** » ; « à dépenser librement » est abandonné. **Les occurrences ci-dessous restent écrites comme trace de l'étape 0.** Voir `decisions.md`, les règles V2.1 (R17) et `accessibilite-cognitive-et-formulations.md`.
 
 # KOMBIEN V1 — Étape 0 : document de règles financières
 
