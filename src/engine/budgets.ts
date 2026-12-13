@@ -764,6 +764,17 @@ function placerRemboursements(
   const restitutions: Restitution[][] = periodes.map(() => []);
   const horsPeriodes: RemboursementHorsPeriodes[] = [];
   const depensesParId = new Map(depenses.map((d) => [d.id, d] as const));
+  // Index : les attributions de chaque dépense, dans l'ordre où elles sont données (le même résultat qu'un filtre sur toute la liste, sans
+  // reparcourir toute la liste pour chaque remboursement).
+  const attributionsParDepense = new Map<string, Attribution[]>();
+  for (const a of attributions) {
+    const liste = attributionsParDepense.get(a.depense.id);
+    if (liste === undefined) {
+      attributionsParDepense.set(a.depense.id, [a]);
+    } else {
+      liste.push(a);
+    }
+  }
 
   for (const r of remboursements) {
     if (r.supprime) {
@@ -828,7 +839,7 @@ function placerRemboursements(
         if (comparerDates(r.date, depense.dateComptee) < 0) {
           signaler('avant-sa-depense', `Le remboursement « ${nom} » est daté du ${libelleDate(r.date)}, avant sa dépense « ${depense.libelle} » (${libelleDate(depense.dateComptee)}) : à vérifier, rien n'est modifié.`);
         }
-        const placees = attributions.filter((a) => a.depense.id === depense.id);
+        const placees = attributionsParDepense.get(depense.id) ?? [];
         const periodeDeLaDepense = placees[0]?.index ?? indexPeriodeContenant(periodes, depense.dateComptee);
         const poids = depense.parts.map((p) => (r.partReference === null || p.reference === r.partReference ? p.montant : 0));
         if (periodeDeLaDepense !== index || poids.every((p) => p === 0)) {
@@ -1071,11 +1082,12 @@ function construireModele(
   }
 
   // 4 bis. K11 : un bon ou un avoir utilisé pour plus que son montant (R9.11). Le crédit restant n'est jamais négatif ; la période est « à vérifier ».
+  const usagesParBon = indexerUsagesDesBons(depenses);
   for (const bon of bons) {
     if (bon.supprime) {
       continue;
     }
-    const usages = depenses.filter((d) => !d.supprimee && d.bons.some((b) => b.bonId === bon.id));
+    const usages = usagesParBon.get(bon.id) ?? [];
     const utilise = usages.reduce((total, d) => total + (d.bons.find((b) => b.bonId === bon.id)?.montant ?? 0), 0);
     if (utilise > bon.montant) {
       const touchees = new Set(usages.map((d) => periodeDeLaDepense.get(d.id) ?? -1).filter((i) => i >= 0));
@@ -1512,22 +1524,40 @@ function chercherTickets(
   depenses: readonly DepenseLue[],
 ): { propositions: PropositionTicket[]; achoisir: TicketACommenter[] } {
   const utilises = new Set(depenses.filter((d) => !d.supprimee && d.ticketId !== null).map((d) => d.ticketId));
+  // Index : les dépenses sans ticket, rangées par date (dans l'ordre d'origine), pour ne plus parcourir toute la liste à chaque ticket.
+  const sansTicketParDate = new Map<string, DepenseLue[]>();
+  for (const d of depenses) {
+    if (!d.supprimee && d.ticketId === null) {
+      const liste = sansTicketParDate.get(d.date);
+      if (liste === undefined) {
+        sansTicketParDate.set(d.date, [d]);
+      } else {
+        liste.push(d);
+      }
+    }
+  }
   const propositions: PropositionTicket[] = [];
   for (const ticket of tickets.values()) {
     if (utilises.has(ticket.id)) {
       continue;
     }
-    const candidates = depenses
-      .filter((d) => !d.supprimee && d.ticketId === null && d.date === ticket.date && d.totalParts === somme(ticket.partsLues))
-      .map((d) => d.id);
+    const totalDuTicket = somme(ticket.partsLues);
+    const candidates = (sansTicketParDate.get(ticket.date) ?? []).filter((d) => d.totalParts === totalDuTicket).map((d) => d.id);
     if (candidates.length > 0) {
       propositions.push({ ticketId: ticket.id, depenseIds: candidates });
+    }
+  }
+  // Index : la saisie d'origine de chaque dépense (la première qui porte cet identifiant, comme le faisait la recherche d'avant).
+  const brutesParId = new Map<string, NonNullable<FaitsBudgets['depenses']>[number]>();
+  for (const d of faits.depenses ?? []) {
+    if (!brutesParId.has(d.id)) {
+      brutesParId.set(d.id, d);
     }
   }
   const achoisir: TicketACommenter[] = [];
   for (const depense of depenses) {
     const ticket = depense.ticketId === null ? undefined : tickets.get(depense.ticketId);
-    const brute = (faits.depenses ?? []).find((d) => d.id === depense.id);
+    const brute = brutesParId.get(depense.id);
     if (ticket === undefined || brute === undefined || depense.supprimee) {
       continue;
     }
@@ -1851,12 +1881,24 @@ function horsPeriodesDeRemboursements(remboursements: readonly RemboursementLu[]
 /** Le coût net d'une dépense : ce qu'elle a coûté, moins TOUS ses remboursements (toutes périodes, hors corbeille). Négatif : « à vérifier » (A1). */
 function calculerCoutsNets(depenses: readonly DepenseLue[], remboursements: readonly RemboursementLu[]): CoutNetDepense[] {
   const resultat: CoutNetDepense[] = [];
+  // Index : les remboursements de chaque dépense (ceux qui lui sont liés seule, hors charge, hors corbeille), dans l'ordre où ils sont donnés.
+  const remboursementsParDepense = new Map<string, RemboursementLu[]>();
+  for (const r of remboursements) {
+    if (!r.supprime && r.echeanceCle === null && r.depenseIds.length === 1) {
+      const idDeLaDepense = r.depenseIds[0] ?? '';
+      const liste = remboursementsParDepense.get(idDeLaDepense);
+      if (liste === undefined) {
+        remboursementsParDepense.set(idDeLaDepense, [r]);
+      } else {
+        liste.push(r);
+      }
+    }
+  }
   for (const depense of depenses) {
     if (depense.supprimee) {
       continue;
     }
-    const liste: RemboursementDeCout[] = remboursements
-      .filter((r) => !r.supprime && r.echeanceCle === null && r.depenseIds.length === 1 && r.depenseIds[0] === depense.id)
+    const liste: RemboursementDeCout[] = (remboursementsParDepense.get(depense.id) ?? [])
       .map((r) => ({ id: r.id, date: r.date, montant: r.montant }))
       .sort(parDateEtIdDeCout);
     if (liste.length === 0) {
@@ -1876,13 +1918,25 @@ function calculerCoutsNetsCharges(regles: FaitsMoteur['regles'], remboursements:
     if (r.supprime || r.echeanceCle === null) {
       continue;
     }
-    parCle.set(r.echeanceCle, [...(parCle.get(r.echeanceCle) ?? []), { id: r.id, date: r.date, montant: r.montant }]);
+    const liste = parCle.get(r.echeanceCle);
+    if (liste === undefined) {
+      parCle.set(r.echeanceCle, [{ id: r.id, date: r.date, montant: r.montant }]);
+    } else {
+      liste.push({ id: r.id, date: r.date, montant: r.montant });
+    }
   }
   const lignes = periodes.flatMap((p) => p.lignes);
+  // Index : la première ligne de chaque identifiant (comme la recherche d'avant).
+  const lignesParId = new Map<string, (typeof lignes)[number]>();
+  for (const l of lignes) {
+    if (!lignesParId.has(l.id)) {
+      lignesParId.set(l.id, l);
+    }
+  }
   const resultat: CoutNetCharge[] = [];
   for (const [echeanceCle, liste] of parCle) {
     liste.sort(parDateEtIdDeCout);
-    const ligne = lignes.find((l) => l.id === echeanceCle);
+    const ligne = lignesParId.get(echeanceCle);
     const cle = lireCleEcheance(echeanceCle);
     const regle = cle === null ? undefined : regles.find((x) => x.id === cle.regleId);
     const montantCompte = ligne?.montantCompte ?? null;
@@ -1956,6 +2010,30 @@ function ajouterAvertissementsA1(periodes: BilanPeriodeBudgets[], coutsNets: rea
   }
 }
 
+/** Index : pour chaque bon, les dépenses (hors corbeille) qu'il a payées en partie, dans l'ordre où elles sont données. */
+function indexerUsagesDesBons(depenses: readonly DepenseLue[]): Map<string, DepenseLue[]> {
+  const parBon = new Map<string, DepenseLue[]>();
+  for (const d of depenses) {
+    if (d.supprimee) {
+      continue;
+    }
+    const dejaVus = new Set<string>();
+    for (const b of d.bons) {
+      if (dejaVus.has(b.bonId)) {
+        continue;
+      }
+      dejaVus.add(b.bonId);
+      const liste = parBon.get(b.bonId);
+      if (liste === undefined) {
+        parBon.set(b.bonId, [d]);
+      } else {
+        liste.push(d);
+      }
+    }
+  }
+  return parBon;
+}
+
 /**
  * Le crédit restant de chaque bon et avoir : montant moins ce qui a été utilisé, jamais négatif (K11 quand l'usage le dépasse). C'est une
  * INFORMATION calculée d'après les saisies : jamais dans le reste libre, jamais un revenu (R9.11). Un bon acheté dont la dépense d'achat est
@@ -1964,12 +2042,13 @@ function ajouterAvertissementsA1(periodes: BilanPeriodeBudgets[], coutsNets: rea
 function calculerCredits(bons: readonly BonLu[], depenses: readonly DepenseLue[]): { credits: CreditDeBon[]; signalements: SignalementBon[] } {
   const credits: CreditDeBon[] = [];
   const signalements: SignalementBon[] = [];
+  const usagesParBon = indexerUsagesDesBons(depenses);
+  const idsDesDepensesActives = new Set(depenses.filter((d) => !d.supprimee).map((d) => d.id));
   for (const bon of bons) {
     if (bon.supprime) {
       continue;
     }
-    const utilisations = depenses
-      .filter((d) => !d.supprimee && d.bons.some((b) => b.bonId === bon.id))
+    const utilisations = (usagesParBon.get(bon.id) ?? [])
       .map((d) => ({ depenseId: d.id, date: d.dateComptee, montant: d.bons.find((b) => b.bonId === bon.id)?.montant ?? 0 }))
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.depenseId < b.depenseId ? -1 : 1));
     const utilise = utilisations.reduce((total, u) => total + u.montant, 0);
@@ -1984,7 +2063,7 @@ function calculerCredits(bons: readonly BonLu[], depenses: readonly DepenseLue[]
       depenseAchatId: bon.depenseAchatId,
       nature: 'calcule-d-apres-les-saisies',
     });
-    if (bon.origine === 'achete' && (bon.depenseAchatId === null || !depenses.some((d) => !d.supprimee && d.id === bon.depenseAchatId))) {
+    if (bon.origine === 'achete' && (bon.depenseAchatId === null || !idsDesDepensesActives.has(bon.depenseAchatId))) {
       signalements.push({
         code: 'bon-achete-sans-depense-d-achat',
         bonId: bon.id,

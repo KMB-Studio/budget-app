@@ -17,8 +17,25 @@ export interface Morceau {
 
 export const sommeMorceaux = (morceaux: readonly Morceau[]): Centimes => morceaux.reduce((total, m) => total + m.montant, 0);
 
-/** Fusionne les morceaux de même origine, écarte les morceaux vides, range du plus ancien au plus récent. */
+/**
+ * Fusionne les morceaux de même origine, écarte les morceaux vides, range du plus ancien au plus récent.
+ *
+ * Chemin rapide (indexation, résultat strictement identique) : quand les morceaux sont déjà ranges (origines strictement croissantes,
+ * montants strictement positifs, ce que produit cette fonction elle-même), il n'y a rien à fusionner ni à trier : on rend des copies.
+ */
 export function fusionnerMorceaux(morceaux: readonly Morceau[]): Morceau[] {
+  let precedent = -Infinity;
+  let range = true;
+  for (const morceau of morceaux) {
+    if (!(morceau.montant > 0) || !(morceau.origine > precedent)) {
+      range = false;
+      break;
+    }
+    precedent = morceau.origine;
+  }
+  if (range) {
+    return morceaux.map((morceau) => ({ origine: morceau.origine, montant: 0 + morceau.montant }));
+  }
   const parOrigine = new Map<number, Centimes>();
   for (const morceau of morceaux) {
     if (morceau.montant > 0) {
@@ -43,13 +60,30 @@ export interface Prelevement {
  * l'argent (R4.14.2) : ainsi une somme non confirmée ne devient jamais sûre en passant par eux.
  */
 export function prelever(morceaux: readonly Morceau[], montant: Centimes, enPremier: (morceau: Morceau) => boolean): Prelevement {
-  const ordre = [...fusionnerMorceaux(morceaux)].sort((a, b) => Number(!enPremier(a)) - Number(!enPremier(b)) || a.origine - b.origine);
+  // Les morceaux ranges (un par origine, du plus ancien au plus récent). Indexation : au lieu de retrier toute la liste avec une
+  // fonction de comparaison, on passe deux fois sur la liste rangée (d'abord « enPremier », puis les autres), ce qui donne exactement
+  // le même ordre (les origines sont uniques) ; les parts prises sont rangées par position, donc « pris » et « reste » sortent déjà
+  // du plus ancien au plus récent, sans nouvelle fusion.
+  const ranges = fusionnerMorceaux(morceaux);
+  const premiers = ranges.map((morceau) => Boolean(enPremier(morceau)));
+  const parts: number[] = new Array<number>(ranges.length).fill(0);
+  let aPrendre = montant;
+  for (const passe of [true, false]) {
+    for (let i = 0; i < ranges.length; i += 1) {
+      if (premiers[i] !== passe) {
+        continue;
+      }
+      const morceau = ranges[i] as Morceau;
+      const part = Math.min(morceau.montant, aPrendre);
+      aPrendre -= part;
+      parts[i] = part;
+    }
+  }
   const pris: Morceau[] = [];
   const reste: Morceau[] = [];
-  let aPrendre = montant;
-  for (const morceau of ordre) {
-    const part = Math.min(morceau.montant, aPrendre);
-    aPrendre -= part;
+  for (let i = 0; i < ranges.length; i += 1) {
+    const morceau = ranges[i] as Morceau;
+    const part = parts[i] as number;
     if (part > 0) {
       pris.push({ origine: morceau.origine, montant: part });
     }
@@ -57,7 +91,7 @@ export function prelever(morceaux: readonly Morceau[], montant: Centimes, enPrem
       reste.push({ origine: morceau.origine, montant: morceau.montant - part });
     }
   }
-  return { pris: fusionnerMorceaux(pris), reste: fusionnerMorceaux(reste), manque: aPrendre };
+  return { pris, reste, manque: aPrendre };
 }
 
 /** Un montant en euros, pour les messages : « 40,00 € » (aucune division : le moteur ne calcule jamais en décimales). */
