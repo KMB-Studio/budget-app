@@ -18,7 +18,7 @@ Deux déclarations « il me reste X € » d'une même période faites **à la m
 
 ## 3. Choix de ma part, à confirmer par le propriétaire
 
-1. **Option désactivée par défaut.** Les **1 055 tests existants** (dont un qui fixe l'ancien départage par identifiant) ne bougent pas. **Conséquence : tant que l'option n'est pas la règle, une égalité est encore départagée par l'identifiant.** Le moteur n'étant pas branché, aucune donnée réelle n'est concernée. **Avant le raccordement, l'option doit devenir la règle par défaut**, ce qui **changerait 9 tests existants dans 3 fichiers** (`report-garde-fous.test.ts` : 1 ; `report-proprietes.test.ts` : 3 ; `non-regression-indexation.test.ts` : 5, dont les références du moteur de main, car le résultat gagne le champ `declarationsAmbigues`), plus le modèle de référence de `aides-report.ts`. **Je n'en modifie aucun sans son accord écrit.**
+1. **[Levé le 13 décembre 2026 : l'option est devenue la règle par défaut, voir la section 7.] Option désactivée par défaut.** Les **1 055 tests existants** (dont un qui fixe l'ancien départage par identifiant) ne bougent pas. **Conséquence : tant que l'option n'est pas la règle, une égalité est encore départagée par l'identifiant.** Le moteur n'étant pas branché, aucune donnée réelle n'est concernée. **Avant le raccordement, l'option doit devenir la règle par défaut**, ce qui **changerait 9 tests existants dans 3 fichiers** (`report-garde-fous.test.ts` : 1 ; `report-proprietes.test.ts` : 3 ; `non-regression-indexation.test.ts` : 5, dont les références du moteur de main, car le résultat gagne le champ `declarationsAmbigues`), plus le modèle de référence de `aides-report.ts`. **Je n'en modifie aucun sans son accord écrit.**
 2. **Le numéro passe avant l'instant quand toutes les déclarations sont numérotées** (protège contre une horloge de téléphone reculée). Sinon l'instant reste premier : mélanger deux critères sur un même ensemble donnerait un ordre qui n'est pas cohérent.
 3. **Une donnée ancienne (sans numéro) à égalité avec une déclaration numérotée est ambiguë**, au lieu de supposer qu'une déclaration numérotée est postérieure. Cas pratiquement impossible (même seconde) ; aucune supposition.
 4. **L'ambiguïté vaut « aucune déclaration »**, pas « l'avant-dernière » : l'une des deux a certainement remplacé les plus anciennes.
@@ -43,3 +43,28 @@ Deux déclarations « il me reste X € » d'une même période faites **à la m
 - **Provisoire** tant que l'option n'est pas la règle par défaut (section 3, point 1). **Pas encore prouvé avec de vraies saisies.**
 - La **qualité du numéro dépend de l'application** (étape 3) : le moteur ne peut pas savoir si un numéro a été donné correctement ; il refuse seulement un numéro invalide.
 - **Les six points de vigilance obligatoires avant tout raccordement restent en vigueur** (aucun n'est levé).
+
+## 7. Activation par défaut (13 décembre 2026, 14 h 40 UTC)
+
+**Demande du propriétaire** : *« finaliser l'activation par défaut de la correction des déclarations »*. **Ma lecture (dite)** : cette phrase, donnée après que j'ai annoncé que 9 tests existants changeraient, vaut accord écrit pour les modifier ; **s'il n'est pas d'accord, il suffit de fermer cette pull request : la correction de la PR n°22 reste intacte et rien n'est perdu.** Pull request empilée sur la PR n°22 : **à fusionner après la n°22**.
+
+**Ce qui change** (`src/engine/report.ts`, 2 lignes, + commentaires de `report-types.ts`) :
+1. sans option, l'ordre est **« enregistrement »** (avant : « identifiant ») ;
+2. le champ `declarationsAmbigues` **n'est présent que s'il y a une ambiguïté** (avant, avec l'option : présent partout, liste vide si rien d'ambigu). **Sans égalité à départager, le résultat a exactement la forme d'avant.**
+3. l'ancien départage reste disponible en le demandant : `{ ordreDesDeclarations: 'identifiant' }`.
+
+**Pourquoi le point 2** : c'est lui qui évite de toucher les 5 tests de non-régression (`non-regression-indexation.test.ts`) : la forme du résultat est identique à celle du moteur de main tant qu'aucune égalité n'est à départager, donc **les références du moteur de main (`non-regression-references.json`) ne sont ni régénérées ni modifiées**. J'avais annoncé 9 tests existants changés ; **il n'y en a que 4**.
+
+**Tests existants modifiés (exactement 4, corps de test conservés)** :
+- `report-garde-fous.test.ts` : 1 test, « deux déclarations au même instant : l'identifiant le plus grand l'emporte… ». Il épingle l'ancien départage par identifiant ; il le **demande maintenant explicitement** (`ordreDesDeclarations: 'identifiant'`) ; les chiffres attendus (200,00 €) sont inchangés.
+- `report-proprietes.test.ts` : 3 tests (« 20000 chaînes… », « 150 corrections rétroactives… », « 150 mondes calculés de bout en bout… »). Leur modèle de référence (`aides-report.ts`) est écrit pour le départage par identifiant ; les tirages **demandent explicitement** l'ancien départage (`ajouterReport` et `calculerBilansAvecReport` enveloppés, corps de test et chiffres attendus inchangés). L'ordre d'enregistrement a ses propres tirages (`report-ordre-declarations-proprietes.test.ts`).
+- Aide `aides-report.ts` : `calculerR` accepte un dernier paramètre facultatif (aucun test qui l'appelle sans lui n'est changé).
+
+**Tests de ma propre correction (PR n°22) adaptés** : `report-ordre-declarations.test.ts` : le groupe « par défaut, rien ne change » (4 tests) est remplacé par « activation par défaut » (7 tests : ambiguïté par défaut, numéro par défaut, absence d'option = « enregistrement » écrit, ancien départage à la demande, rien de nouveau sans égalité, drapeau seulement s'il y a une ambiguïté) ; l'aide `ambigues` lit un champ absent comme « aucune ambiguïté » ; `report-ordre-declarations-proprietes.test.ts` : 3 retouches de même nature (O-1 lit l'absence comme vide ; O-3 compare au départage « identifiant » demandé et exige l'absence du champ).
+
+**Tests avant le code** : commit des tests d'abord : **5 en échec** avant le code (les 4 tests existants modifiés passent déjà, puisqu'ils demandent l'ancien départage). Après le code : **1 102 / 1 102** (1 099 + 3), `npm run build` et `npm run garde-donnees` OK. Aucun chiffre attendu changé.
+
+**Performance** (mêmes scripts, Node) : report seul 0,16 / 0,27 / 0,63 / 0,64 ms (1, 3, 5, 10 ans) ; calcul complet SIM-1 à SIM-4 : 9,5 / 31 / 110 / 255 ms ; taille sérialisée avec report de SIM-4 : 7,54 Mo, **identique**. **Aucun recul.**
+
+**Conséquence à connaître** : par défaut, deux anciennes déclarations non numérotées à la même seconde sont désormais **ambiguës** (aucune n'est retenue, aucun ordre n'est inventé) au lieu d'être départagées par l'identifiant. **L'étape 3 devra numéroter chaque déclaration** (`prochainRangDeclaration`), conserver le numéro dans la sauvegarde et proposer à l'utilisateur de lever une ambiguïté. Moteur toujours pur et non branché ; **les six points de vigilance restent en vigueur.**
+

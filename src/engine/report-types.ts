@@ -118,9 +118,11 @@ export type EtatDeclaration = 'retenue' | 'remplacee' | 'annulee' | 'ambigue';
 
 /**
  * Comment départager deux déclarations de la même période (correction du lot 2C-1, 13 décembre 2026) :
- * - `identifiant` (PAR DÉFAUT, comportement du lot 2C-1 conservé pour les 1 055 tests) : la plus récente par l'instant, puis l'identifiant le plus grand ;
- * - `enregistrement` : le numéro d'enregistrement quand toutes les déclarations non annulées en ont un, sinon l'instant, puis le numéro pour deux
- *   déclarations numérotées au même instant ; ce que rien ne départage est AMBIGU (aucune déclaration retenue, aucun ordre inventé).
+ * - `enregistrement` (PAR DÉFAUT depuis le 13 décembre 2026) : le numéro d'enregistrement quand toutes les déclarations non annulées en ont un, sinon
+ *   l'instant, puis le numéro pour deux déclarations numérotées au même instant ; ce que rien ne départage est AMBIGU (aucune déclaration retenue,
+ *   aucun ordre inventé) ;
+ * - `identifiant` (ancien départage, à demander explicitement) : la plus récente par l'instant, puis l'identifiant le plus grand (comportement du
+ *   lot 2C-1 avant la correction).
  */
 export type OrdreDesDeclarations = 'identifiant' | 'enregistrement';
 
@@ -186,12 +188,12 @@ export interface ReportPeriode {
   propre: Centimes | null;
   /** Le total juste avant la déclaration retenue (report compris) ; `null` si inconnu. */
   calculeAvantDeclaration: Centimes | null;
-  /** La déclaration retenue (la plus récente non annulée) ; `null` si aucune, ou si plusieurs sont ambiguës (option « enregistrement »). */
+  /** La déclaration retenue (la plus récente non annulée) ; `null` si aucune, ou si plusieurs sont ambiguës (ordre « enregistrement », par défaut). */
   declaration: DeclarationReste | null;
   /**
-   * Option « enregistrement » SEULEMENT (absent sinon) : les identifiants (dans l'ordre alphabétique, pour l'affichage : ce n'est PAS un ordre
-   * d'enregistrement) des déclarations à égalité pour la dernière place. La période se calcule alors comme sans déclaration ; une nouvelle
-   * déclaration ou l'annulation de l'une des deux lève l'ambiguïté. Liste vide : rien d'ambigu.
+   * Présent SEULEMENT s'il y a une ambiguïté (absent sinon, et toujours absent avec l'ancien départage « identifiant ») : les identifiants (dans
+   * l'ordre alphabétique, pour l'affichage : ce n'est PAS un ordre d'enregistrement) des déclarations à égalité pour la dernière place. La période
+   * se calcule alors comme sans déclaration ; une nouvelle déclaration ou l'annulation de l'une des deux lève l'ambiguïté.
    */
   declarationsAmbigues?: string[];
   /** TOUTES les déclarations de la période, remplacées et annulées comprises. */
