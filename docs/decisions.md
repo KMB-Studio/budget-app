@@ -331,6 +331,14 @@ Documents (copies de travail dans le dépôt, D-C16) : `docs/temps-2c-programme.
 - **Lectures appliquées par défaut (à corriger par le propriétaire si elles sont fausses)** : L1 à L7 (programme, section 9 sexies), **L9** (une déclaration porte sur le reste libre **total affiché**, après les affectations) et **L10** (une somme déjà déplacée dont l'origine **est** la période déclarée devient sûre par cette déclaration). **L8** (répartir les économies existantes, à sa demande) est reportée au lot 2C-6.
 - **Annotations de la V2.1 (D-C16)** : `docs/regles-financieres-v2-1.md` — R12.3 (dernière phrase), R10.2 et R10.5 sont **annotées** (« confirmé » vaut au moment de la déclaration ; le principal suit les faits, le confirmé reste dans l'historique) et deux **résidus de vocabulaire** de R18 sont corrigés. **Aucun calcul, aucune règle de fiabilité ni aucun des 85 scénarios figés ne change.**
 
+## Décisions du 13 décembre 2026 — lot 2C-1 fusionné, D-C20, D-C21 et optimisation du moteur par indexation
+
+- **13 décembre 2026 (07 h 42 UTC)** : le propriétaire a **fusionné lui-même** la pull request n°19 (documents D-C16, merge `5888ef7`) puis la n°20 (lot 2C-1, merge `6585fb0`) ; les contrôles de `main` sont verts. Il valide **les deux choix techniques proposés pour le lot 2C-1, option A dans les deux cas** (lecture appliquée : les deux choix de la fiche `docs/etape-2c1-recette.md`, limites 1 et 3) :
+  - **D-C20** : une déclaration « il me reste X » **sans ajustement** (`ajustement` absent) veut dire **« rien n'a été comparé »**, jamais « zéro ». Si le calcul devient connu plus tard et dépasse le montant déclaré, l'excédent devient une somme **« à vérifier »**, jamais utilisable sans confirmation explicite (F-5).
+  - **D-C21** : le geste « **Je confirme ces X €** » s'applique **par période d'origine** (lecture L1), jamais en bloc sur plusieurs périodes d'origine.
+- **Optimisation du moteur par indexation : AUTORISÉE**, dans une **pull request technique séparée**, aux conditions du propriétaire : (1) les **1 043 tests existants sont conservés** ; (2) **résultats financiers strictement identiques** avant et après ; (3) **comparaison intégrale des quatre simulations** (1, 3, 5 et 10 ans) ; (4) **mesure des performances et de la consommation mémoire** ; (5) **surveillance particulière de l'accumulation des sommes non confirmées** ; (6) **nouvelle mesure sur téléphone avant le raccordement du moteur** (condition du **raccordement**, pas de la fusion de cette pull request). Les gains réels et les limites sont présentés dans `docs/optimisation-indexation-recette.md`.
+- **Le lot 2C-2 n'est pas autorisé.** Aucune fusion sans l'accord du propriétaire ; toujours 0 € de frais supplémentaires ; les six points de vigilance obligatoires avant raccordement restent en vigueur.
+
 ## Choix techniques de l'étape 1
 
 | Sujet | Choix | Raison |
