@@ -1,8 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { ajouterReport, calculerBilansAvecReport, type FaitsBudgets, type FaitsReport, type ResultatReport } from '../../../src/engine/index';
+import * as moteur from '../../../src/engine/index';
+import type { FaitsBudgets, FaitsReport, ResultatReport } from '../../../src/engine/index';
 import { depense } from './aides-budgets';
 import { controlerTout, declarationRetenue, geler, melangeur, sansHistorique } from './aides-report';
 import { entier, jour, melanger, tirerFaitsReport, tirerMonde } from './aides-report-tirages';
+
+// Depuis l'activation par défaut de l'ordre d'enregistrement (13 décembre 2026), ces tirages au hasard demandent EXPLICITEMENT l'ancien départage des
+// déclarations au même instant (le plus grand identifiant l'emporte) : leur modèle de référence (`aides-report.ts`) est écrit pour ce départage, et les
+// corps des tests sont inchangés. L'ordre d'enregistrement a ses propres tirages (`report-ordre-declarations-proprietes.test.ts`).
+const ANCIEN_DEPARTAGE = { ordreDesDeclarations: 'identifiant' } as const;
+const ajouterReport = (resultat: moteur.ResultatBudgets, faits: FaitsReport = {}): ResultatReport => moteur.ajouterReport(resultat, faits, ANCIEN_DEPARTAGE);
+const calculerBilansAvecReport = (
+  f: moteur.FaitsMoteur,
+  b: FaitsBudgets,
+  r: FaitsReport,
+  options: moteur.OptionsCalcul,
+): ResultatReport => moteur.calculerBilansAvecReport(f, b, r, options, ANCIEN_DEPARTAGE);
 
 // LOT 2C-1 — PREUVES SUR DES TIRAGES AU HASARD (graine fixe ; `KOMBIEN_CAS_ALEATOIRES` change le nombre de chaînes, un million lors de la vérification
 // finale). Tests écrits AVANT le code. Un « monde » = des faits des temps 2A et 2B tirés au hasard (dépenses oubliées, déplacements, mois partiels) ;

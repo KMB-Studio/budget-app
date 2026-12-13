@@ -92,8 +92,8 @@ describe('Correction 2C-1 — preuves au hasard de l\'ordre des déclarations', 
       if ((vu.declaration?.id ?? null) !== voulu.retenue) {
         problemes.push(`tirage ${n} : retenue ${String(vu.declaration?.id ?? null)} au lieu de ${String(voulu.retenue)}`);
       }
-      if (JSON.stringify(vu.declarationsAmbigues) !== JSON.stringify(voulu.ambigues)) {
-        problemes.push(`tirage ${n} : ambiguës ${JSON.stringify(vu.declarationsAmbigues)} au lieu de ${JSON.stringify(voulu.ambigues)}`);
+      if (JSON.stringify(vu.declarationsAmbigues ?? []) !== JSON.stringify(voulu.ambigues)) {
+        problemes.push(`tirage ${n} : ambiguës ${JSON.stringify(vu.declarationsAmbigues ?? [])} au lieu de ${JSON.stringify(voulu.ambigues)}`);
       }
       const etats = new Map(vu.historique.map((x) => [x.declaration.id, x.etat]));
       for (const d of declarations) {
@@ -115,7 +115,7 @@ describe('Correction 2C-1 — preuves au hasard de l\'ordre des déclarations', 
     expect(retenuesVues).toBeGreaterThan(NOMBRE / 4);
   });
 
-  it('O-3 : sans égalité d\'instant parmi les déclarations non annulées ni numéro, le résultat est celui de toujours (aucun champ de plus que « declarationsAmbigues », vide)', { timeout: DELAI }, () => {
+  it('O-3 : sans égalité d\'instant parmi les déclarations non annulées ni numéro, le résultat est celui de toujours (aucun champ de plus : « declarationsAmbigues » est absent)', { timeout: DELAI }, () => {
     const h = melangeur(1213);
     const problemes: string[] = [];
     for (let n = 0; n < NOMBRE && problemes.length < 5; n++) {
@@ -124,13 +124,12 @@ describe('Correction 2C-1 — preuves au hasard de l\'ordre des déclarations', 
       const declarations = jours.map((j, i) =>
         declaration(`z${String.fromCharCode(97 + entier(h, 0, 25))}${i}`, MOIS(1), entier(h, 0, 90_000), null, { faiteLe: `2027-12-0${j}T10:00:00Z`, ...(h() < 0.2 ? { annulee: true } : {}) }),
       );
-      const ancien = calc({ declarations }, {});
+      const ancien = calc({ declarations }, { ordreDesDeclarations: 'identifiant' });
       const nouveau = calc({ declarations }, ENR);
-      const retirer = (r: ResultatReport): unknown => JSON.parse(JSON.stringify(r, (cle, valeur: unknown) => (cle === 'declarationsAmbigues' ? undefined : valeur)));
-      if (JSON.stringify(retirer(nouveau)) !== JSON.stringify(retirer(ancien))) {
+      if (JSON.stringify(nouveau) !== JSON.stringify(ancien)) {
         problemes.push(`tirage ${n} : le résultat diffère de l'ancien sans aucune égalité`);
       }
-      if (rapport1(nouveau).declarationsAmbigues?.length !== 0) {
+      if ('declarationsAmbigues' in rapport1(nouveau)) {
         problemes.push(`tirage ${n} : une ambiguïté est signalée sans égalité`);
       }
     }

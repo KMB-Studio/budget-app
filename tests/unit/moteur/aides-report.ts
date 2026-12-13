@@ -18,6 +18,7 @@ import {
   type MotifDeclaration,
   type MotifDeficitNonReporte,
   type OptionsCalcul,
+  type OptionsReport,
   type PartReport,
   type ResultatBudgets,
   type ResultatReport,
@@ -61,8 +62,11 @@ export function jeuDeDepart(supplement: Partial<FaitsBudgets> = {}): { f: FaitsM
   return { f: faitsJeuDeDepart(), b: { budgets: budgetsJeuDeDepart(), ...supplement } };
 }
 
-export function calculerR(f: FaitsMoteur, b: FaitsBudgets, r: FaitsReport, mois: number): ResultatReport {
-  return calculerBilansAvecReport(f, b, r, jusquaMois(mois));
+/** Le calcul complet jusqu'au mois n. Le dernier paramètre, facultatif, sert à demander explicitement un réglage du report (par exemple l'ancien départage par identifiant) ; sans lui, le comportement par défaut du moteur s'applique. */
+export function calculerR(f: FaitsMoteur, b: FaitsBudgets, r: FaitsReport, mois: number, optionsReport?: OptionsReport): ResultatReport {
+  return optionsReport === undefined
+    ? calculerBilansAvecReport(f, b, r, jusquaMois(mois))
+    : calculerBilansAvecReport(f, b, r, jusquaMois(mois), optionsReport);
 }
 
 export function rapportDe(resultat: ResultatReport, debut: DateCivile): BilanPeriodeReport {
