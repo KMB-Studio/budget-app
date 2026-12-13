@@ -35,7 +35,7 @@ async function revenirDansLongtemps(page: Page, jours: number): Promise<void> {
 test.describe('identité', () => {
   test('affiche le slogan officiel sur l\'accueil et le nom officiel dans la page', async ({ page }) => {
     await ouvrirAccueil(page);
-    await expect(page.getByTestId('slogan')).toHaveText('Ton argent. Enfin clair.');
+    await expect(page.getByTestId('slogan')).toHaveText('Gère mieux. Vis plus.');
     await expect(page).toHaveTitle('KOMBIEN — gestion de budget');
     await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /sans compte et sans lien avec votre banque/);
   });
