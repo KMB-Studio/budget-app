@@ -38,7 +38,7 @@ const A_CONTROLER = [
 describe('identité de l\'application (nom et slogan)', () => {
   it('le nom et le slogan officiels sont ceux du cahier des charges', () => {
     expect(NOM_APPLICATION).toBe('KOMBIEN');
-    expect(SLOGAN).toBe('Ton argent. Enfin clair.');
+    expect(SLOGAN).toBe('Gère mieux. Vis plus.');
     expect(ACCROCHE_ALTERNATIVE).toBe('Moins de calculs. Plus de vie.');
   });
 
