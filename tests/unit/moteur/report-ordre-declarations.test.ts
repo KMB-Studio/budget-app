@@ -348,6 +348,13 @@ describe('Correction 2C-1 — refus clairs et entrées intactes', () => {
     }
   });
 
+  it('un numéro « null » (ancienne donnée migrée) vaut « pas de numéro » : jamais refusé, jamais compté comme un numéro', () => {
+    const r = calc(f, b, { declarations: [{ ...cent('a'), rang: null }, { ...deux('z'), rang: null }] }, 1);
+    expect(retenueId(r)).toBeNull();
+    expect(ambigues(r)).toEqual(['a', 'z']);
+    expect(prochainRangDeclaration([{ ...cent('a'), rang: null }])).toBe(1);
+  });
+
   it('une option inconnue est refusée', () => {
     expect(() => calc(f, b, {}, 1, { ordreDesDeclarations: 'au-hasard' as unknown as 'enregistrement' })).toThrow(ErreurMoteur);
   });
