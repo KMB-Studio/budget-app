@@ -9,7 +9,7 @@
 export const NOM_APPLICATION = 'KOMBIEN';
 
 /** Slogan officiel (cahier des charges §14). */
-export const SLOGAN = 'Ton argent. Enfin clair.';
+export const SLOGAN = 'Gère mieux. Vis plus.';
 
 /** Autre accroche possible (cahier des charges §14) : non affichée pour l'instant. */
 export const ACCROCHE_ALTERNATIVE = 'Moins de calculs. Plus de vie.';
