@@ -291,7 +291,7 @@ function ajouterA<T>(table: Map<number, T[]>, index: number, element: T): void {
  */
 export function ajouterReport(resultat: ResultatBudgets, faitsReport: FaitsReport = {}, optionsReport: OptionsReport = {}): ResultatReport {
   const { declarations, traitements, confirmations } = lireFaits(faitsReport);
-  const ordre = optionsReport.ordreDesDeclarations ?? 'identifiant';
+  const ordre = optionsReport.ordreDesDeclarations ?? 'enregistrement';
   if (ordre !== 'identifiant' && ordre !== 'enregistrement') {
     throw new ErreurMoteur(`Option « ordreDesDeclarations » : « ${String(ordre)} » n'existe pas (valeurs : identifiant, enregistrement).`);
   }
@@ -529,7 +529,8 @@ export function ajouterReport(resultat: ResultatBudgets, faitsReport: FaitsRepor
       propre,
       calculeAvantDeclaration: connu ? calcule : null,
       declaration: retenue === null ? null : { ...retenue },
-      ...(ordre === 'enregistrement' ? { declarationsAmbigues: ambigues.map((d) => d.id).sort() } : {}),
+      // Le champ n'existe QUE s'il y a une ambiguïté : sans égalité à départager, le résultat garde exactement la forme d'avant (activation par défaut du 13 décembre 2026).
+      ...(ordre === 'enregistrement' && ambigues.length > 0 ? { declarationsAmbigues: ambigues.map((d) => d.id).sort() } : {}),
       historique,
       ajustements,
       faitsSansEffet: sansEffet,

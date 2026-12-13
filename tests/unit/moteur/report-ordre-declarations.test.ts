@@ -20,8 +20,8 @@ import { declaration, geler, jeuDeDepart, jusquaMois, MOIS, rapportDe, sansHisto
 // du moteur.
 //
 // Règle demandée : « garantir la priorité à la dernière déclaration RÉELLEMENT ENREGISTRÉE, y compris après restauration ; ne pas inventer un ordre
-// pour les anciennes données ambiguës ». Mise en œuvre (option `ordreDesDeclarations: 'enregistrement'`, désactivée par défaut pour conserver les
-// 1 055 tests, dont un fixe l'ancien départage par identifiant) :
+// pour les anciennes données ambiguës ». Mise en œuvre (option `ordreDesDeclarations: 'enregistrement'`, désactivée par défaut à l'origine pour conserver
+// les 1 055 tests, ACTIVÉE par défaut depuis le 13 décembre 2026 ; l'ancien départage par identifiant reste disponible en le demandant) :
 //   - `rang` : numéro d'enregistrement de la déclaration, entier ≥ 1, croissant, jamais réutilisé, conservé par la sauvegarde ;
 //   - si TOUTES les déclarations non annulées de la période portent un rang, le rang décide (l'horloge du téléphone n'y change rien) ;
 //   - sinon l'instant décide, et à instant égal le rang ne départage que deux déclarations numérotées ;
@@ -51,7 +51,8 @@ function numero(d: DeclarationReste, rang?: number): DeclarationReste {
 
 const retenueId = (r: ResultatReport, mois = 1): string | null => rapportDe(r, MOIS(mois)).report.declaration?.id ?? null;
 const totalM = (r: ResultatReport, mois = 1): number | null => rapportDe(r, MOIS(mois)).report.total;
-const ambigues = (r: ResultatReport, mois = 1): string[] | undefined => (rapportDe(r, MOIS(mois)).report as { declarationsAmbigues?: string[] }).declarationsAmbigues;
+// Le champ n'existe que s'il y a une ambiguïté (activation par défaut du 13 décembre 2026) : son absence se lit « aucune ambiguïté ».
+const ambigues = (r: ResultatReport, mois = 1): string[] => (rapportDe(r, MOIS(mois)).report as { declarationsAmbigues?: string[] }).declarationsAmbigues ?? [];
 
 /** Toutes les façons de donner la même liste (le résultat ne doit jamais dépendre de l'ordre dans lequel les faits arrivent). */
 function permutations<T>(liste: readonly T[]): T[][] {
@@ -297,35 +298,58 @@ describe('Correction 2C-1 — ce que rien ne départage reste ambigu : aucun ord
   });
 });
 
-// ───────────────────────────── Le comportement d'avant est conservé par défaut ─────────────────────────────
+// ───────────────────────────── L'ordre d'enregistrement est le réglage par défaut ─────────────────────────────
 
-describe('Correction 2C-1 — par défaut, rien ne change (les 1 055 tests restent la preuve)', () => {
+describe('Correction 2C-1 — activation par défaut (13 décembre 2026) : l\'ordre d\'enregistrement s\'applique sans option, l\'ancien départage reste disponible', () => {
   const { f, b } = jeuDeDepart();
+  const ANCIEN: OptionsReport = { ordreDesDeclarations: 'identifiant' };
 
-  it('sans l\'option, deux déclarations au même instant : l\'identifiant le plus grand l\'emporte, comme avant', () => {
+  it('sans l\'option, deux déclarations non numérotées au même instant sont AMBIGUËS : aucune n\'est retenue, aucun ordre n\'est inventé', () => {
     const r = calc(f, b, { declarations: [cent('a'), deux('z')] }, 1, {});
+    expect(retenueId(r)).toBeNull();
+    expect(ambigues(r)).toEqual(['a', 'z']);
+    expect(rapportDe(r, MOIS(1)).report.ecartNonResolu).toBe(true);
+  });
+
+  it('sans l\'option, le numéro d\'enregistrement décide : le plus grand numéro l\'emporte, même si son identifiant est le plus petit', () => {
+    const r = calc(f, b, { declarations: [cent('a', 9), deux('z', 1)] }, 1, {});
+    expect(retenueId(r)).toBe('a');
+    expect(totalM(r)).toBe(E('100,00'));
+    expect(rapportDe(r, MOIS(1)).report.historique.map((h) => (h.declaration as { rang?: number }).rang)).toEqual([1, 9]);
+  });
+
+  it('l\'absence d\'option = « enregistrement » écrit explicitement (même résultat, au détail près)', () => {
+    const dec = { declarations: [cent('a', 9), deux('z', 1), trois('m')] };
+    expect(calculerBilansAvecReport(f, b, dec, jusquaMois(3))).toEqual(calc(f, b, dec, 3, ENR));
+    expect(calc(f, b, dec, 3, {})).toEqual(calc(f, b, dec, 3, ENR));
+  });
+
+  it('l\'ancien départage reste disponible en le demandant : « identifiant » = le plus grand identifiant l\'emporte, sans champ nouveau ni état « ambiguë »', () => {
+    const r = calc(f, b, { declarations: [cent('a'), deux('z')] }, 2, ANCIEN);
     expect(retenueId(r)).toBe('z');
     expect(totalM(r)).toBe(E('200,00'));
+    expect('declarationsAmbigues' in rapportDe(r, MOIS(1)).report).toBe(false);
+    expect(rapportDe(r, MOIS(1)).report.historique.every((h) => h.etat !== ('ambigue' as string))).toBe(true);
   });
 
-  it('« identifiant » écrit explicitement = l\'absence d\'option, et le résultat n\'a AUCUN champ nouveau', () => {
-    const dec = { declarations: [cent('a'), deux('z')] };
-    const parDefaut = calculerBilansAvecReport(f, b, dec, jusquaMois(2));
-    const explicite = calc(f, b, dec, 2, { ordreDesDeclarations: 'identifiant' });
-    expect(explicite).toEqual(parDefaut);
-    expect('declarationsAmbigues' in rapportDe(parDefaut, MOIS(1)).report).toBe(false);
-    expect(rapportDe(parDefaut, MOIS(1)).report.historique.every((h) => h.etat !== ('ambigue' as string))).toBe(true);
-  });
-
-  it('sans l\'option, le numéro d\'enregistrement est lu, validé et conservé, mais ne change PAS le départage (provisoire : l\'option devra devenir la règle avant le raccordement)', () => {
-    const r = calc(f, b, { declarations: [cent('a', 9), deux('z', 1)] }, 1, {});
+  it('avec l\'ancien départage, le numéro d\'enregistrement est lu, validé et conservé, mais ne change PAS le choix', () => {
+    const r = calc(f, b, { declarations: [cent('a', 9), deux('z', 1)] }, 1, ANCIEN);
     expect(retenueId(r)).toBe('z');
     expect(rapportDe(r, MOIS(1)).report.historique.map((h) => (h.declaration as { rang?: number }).rang)).toEqual([9, 1]);
   });
 
-  it('l\'option « enregistrement » ajoute le drapeau dans TOUTES les périodes (liste vide s\'il n\'y a rien d\'ambigu)', () => {
+  it('un monde sans aucune égalité donne le résultat d\'avant, SANS champ nouveau (sans option, comme avec l\'ancien départage)', () => {
+    const dec = { declarations: [cent('a', 1, PLUS_TOT), deux('z', 2, PLUS_TARD)] };
+    const parDefaut = calc(f, b, dec, 3, {});
+    expect(parDefaut).toEqual(calc(f, b, dec, 3, ANCIEN));
+    expect([1, 2, 3].map((m) => 'declarationsAmbigues' in rapportDe(parDefaut, MOIS(m)).report)).toEqual([false, false, false]);
+  });
+
+  it('le drapeau d\'ambiguïté n\'apparaît QUE dans les périodes où il y a une ambiguïté (absent partout ailleurs)', () => {
     const r = calc(f, b, { declarations: [cent('a', 1)] }, 3);
-    expect([1, 2, 3].map((m) => ambigues(r, m))).toEqual([[], [], []]);
+    expect([1, 2, 3].map((m) => 'declarationsAmbigues' in rapportDe(r, MOIS(m)).report)).toEqual([false, false, false]);
+    const ambigu = calc(f, b, { declarations: [cent('a'), deux('z')] }, 3);
+    expect([1, 2, 3].map((m) => 'declarationsAmbigues' in rapportDe(ambigu, MOIS(m)).report)).toEqual([true, false, false]);
   });
 });
 
