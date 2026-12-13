@@ -554,6 +554,18 @@ export function tirerMondeComplet(graine: number, moteur: Moteur): MondeComplet 
       const totalTicket = sommeParts(usage.parts) + paye;
       usage.montant = totalTicket;
       usage.paiementsParBon = [{ bonId: bon.id, montant: paye }];
+      // Des usages en plus du même bon (par d'autres dépenses) : leur total peut dépasser le bon (K11), ce qui n'était pas couvert au premier jet
+      // (trou trouvé par mutation : seules les dépenses uniques d'un bon étaient tirées).
+      const usagesEnPlus = chance(0.35) ? entier(1, 2) : 0;
+      let deja = paye;
+      for (let u = 0; u < usagesEnPlus; u += 1) {
+        const autre = choisir(depenses.filter((d) => d.paiementsParBon === undefined && d.parts.length === 1));
+        if (autre === undefined) break;
+        const payeEnPlus = Math.min(Math.max(100, montant - deja + (chance(0.4) ? entier(1, 300) : 0)), entier(100, 3_000));
+        deja += payeEnPlus;
+        autre.montant = sommeParts(autre.parts) + payeEnPlus;
+        autre.paiementsParBon = [{ bonId: bon.id, montant: payeEnPlus }];
+      }
     } else if (chance(0.5)) {
       bon.supprime = true;
     }
