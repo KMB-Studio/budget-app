@@ -1,6 +1,6 @@
 # KOMBIEN
 
-**Ton argent. Enfin clair.**
+**Gère mieux. Vis plus.**
 
 Application de gestion du budget familial, développée par KMB-Studio. Simple et accessible à tous.
 
