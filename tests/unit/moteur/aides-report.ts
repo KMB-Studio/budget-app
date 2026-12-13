@@ -18,6 +18,7 @@ import {
   type MotifDeclaration,
   type MotifDeficitNonReporte,
   type OptionsCalcul,
+  type OptionsReport,
   type PartReport,
   type ResultatBudgets,
   type ResultatReport,
@@ -61,8 +62,11 @@ export function jeuDeDepart(supplement: Partial<FaitsBudgets> = {}): { f: FaitsM
   return { f: faitsJeuDeDepart(), b: { budgets: budgetsJeuDeDepart(), ...supplement } };
 }
 
-export function calculerR(f: FaitsMoteur, b: FaitsBudgets, r: FaitsReport, mois: number): ResultatReport {
-  return calculerBilansAvecReport(f, b, r, jusquaMois(mois));
+/** Le calcul complet jusqu'au mois n. Le dernier paramètre, facultatif, sert à demander explicitement un réglage du report (par exemple l'ancien départage par identifiant) ; sans lui, le comportement par défaut du moteur s'applique. */
+export function calculerR(f: FaitsMoteur, b: FaitsBudgets, r: FaitsReport, mois: number, optionsReport?: OptionsReport): ResultatReport {
+  return optionsReport === undefined
+    ? calculerBilansAvecReport(f, b, r, jusquaMois(mois))
+    : calculerBilansAvecReport(f, b, r, jusquaMois(mois), optionsReport);
 }
 
 export function rapportDe(resultat: ResultatReport, debut: DateCivile): BilanPeriodeReport {
@@ -200,18 +204,46 @@ export function simulerReference(entrees: readonly EntreeReference[]): SortieRef
   return sorties;
 }
 
-/** La déclaration retenue d'une période : la plus récente non annulée (puis l'identifiant le plus grand). */
-export function declarationRetenue(declarations: readonly DeclarationReste[], debut: DateCivile): DeclarationReste | undefined {
-  return declarations
-    .filter((d) => d.periodeDebut === debut && d.annulee !== true)
-    .sort((a, b) => (a.faiteLe < b.faiteLe ? 1 : a.faiteLe > b.faiteLe ? -1 : a.id < b.id ? 1 : -1))[0];
+/** Le départage de deux déclarations d'une même période : l'ancien (instant puis identifiant) ou l'ordre d'enregistrement (par défaut du moteur depuis le 13 décembre 2026). */
+export type Departage = 'identifiant' | 'enregistrement';
+
+/**
+ * Le départage de référence d'une période : la déclaration retenue (ou `undefined`) et, pour l'ordre d'enregistrement, les identifiants des déclarations
+ * AMBIGUËS (à égalité pour la dernière place : aucune n'est retenue). Écrit autrement que le moteur : candidats explicites, aucun tri.
+ * Ordre d'enregistrement : toutes les déclarations non annulées numérotées → le numéro le plus élevé ; sinon l'instant le plus récent, et à instant égal
+ * le numéro le plus élevé SI toutes celles qui sont à égalité sont numérotées ; ce que rien ne départage est ambigu.
+ */
+export function departagerReference(declarations: readonly DeclarationReste[], debut: DateCivile, departage: Departage = 'identifiant'): { retenue: DeclarationReste | undefined; ambigues: string[] } {
+  const actives = declarations.filter((d) => d.periodeDebut === debut && d.annulee !== true);
+  if (departage === 'identifiant') {
+    const retenue = [...actives].sort((a, b) => (a.faiteLe < b.faiteLe ? 1 : a.faiteLe > b.faiteLe ? -1 : a.id < b.id ? 1 : -1))[0];
+    return { retenue, ambigues: [] };
+  }
+  if (actives.length === 0) {
+    return { retenue: undefined, ambigues: [] };
+  }
+  const numerote = (d: DeclarationReste): boolean => d.rang !== undefined && d.rang !== null;
+  const lesPlusHautsParNumero = (liste: readonly DeclarationReste[]): DeclarationReste[] => liste.filter((d) => liste.every((e) => (e.rang ?? 0) <= (d.rang ?? 0)));
+  let candidats: DeclarationReste[];
+  if (actives.every(numerote)) {
+    candidats = lesPlusHautsParNumero(actives);
+  } else {
+    const plusRecentes = actives.filter((d) => actives.every((e) => e.faiteLe <= d.faiteLe));
+    candidats = plusRecentes.length > 1 && plusRecentes.every(numerote) ? lesPlusHautsParNumero(plusRecentes) : plusRecentes;
+  }
+  return candidats.length === 1 ? { retenue: candidats[0], ambigues: [] } : { retenue: undefined, ambigues: candidats.map((d) => d.id).sort() };
+}
+
+/** La déclaration retenue d'une période : la plus récente non annulée (puis l'identifiant le plus grand), ou selon l'ordre d'enregistrement si on le demande. */
+export function declarationRetenue(declarations: readonly DeclarationReste[], debut: DateCivile, departage: Departage = 'identifiant'): DeclarationReste | undefined {
+  return departagerReference(declarations, debut, departage).retenue;
 }
 
 /** Les entrées du modèle de référence, tirées des faits et du reste libre propre que le moteur donne pour chaque période. */
-export function entreesDeReference(resultat: ResultatReport, r: FaitsReport): EntreeReference[] {
+export function entreesDeReference(resultat: ResultatReport, r: FaitsReport, departage: Departage = 'identifiant'): EntreeReference[] {
   return resultat.periodes.map((bilan) => {
     const debut = bilan.periode.debut;
-    const retenue = declarationRetenue(r.declarations ?? [], debut);
+    const retenue = declarationRetenue(r.declarations ?? [], debut, departage);
     return {
       propre: bilan.periode.previsionnelle ? null : bilan.resteLibre,
       // Une déclaration sur une période PRÉVISIONNELLE n'est jamais appliquée (elle est gardée à part) : le modèle ne la voit pas.
@@ -223,8 +255,8 @@ export function entreesDeReference(resultat: ResultatReport, r: FaitsReport): En
 }
 
 /** Compare le résultat au modèle de référence, période par période. Rend la liste des écarts (vide = identiques). */
-export function comparerAvecReference(resultat: ResultatReport, r: FaitsReport): string[] {
-  const attendu = simulerReference(entreesDeReference(resultat, r));
+export function comparerAvecReference(resultat: ResultatReport, r: FaitsReport, departage: Departage = 'identifiant'): string[] {
+  const attendu = simulerReference(entreesDeReference(resultat, r, departage));
   const problemes: string[] = [];
   resultat.periodes.forEach((bilan, i) => {
     const a = attendu[i]!;
@@ -254,6 +286,8 @@ export interface OptionsControles {
   sansReport?: ResultatBudgets;
   /** Faux : ne compare pas chaque période du report à celle du moteur des budgets (coûteux ; fait une fois par monde dans les tirages). */
   comparer2A2B?: boolean;
+  /** Le départage de référence des déclarations d'une même période (défaut : l'ancien, par identifiant). */
+  departage?: Departage;
 }
 
 export function verifierInvariantsReport(
@@ -267,6 +301,9 @@ export function verifierInvariantsReport(
   const problemes: string[] = [];
   const periodes = resultat.periodes;
   const comparer2A2B = controles.comparer2A2B !== false;
+  const departage: Departage = controles.departage ?? 'identifiant';
+  // Une ambiguïté reste ouverte jusqu'à la prochaine période qui a une déclaration retenue (modèle écrit à part du moteur).
+  let ambiguiteOuverte = false;
   const sansReport = comparer2A2B ? (controles.sansReport ?? calculerBilansAvecBudgets(f, b, options)) : null;
   let precedent: BilanPeriodeReport | null = null;
   for (const bilan of periodes) {
@@ -321,7 +358,7 @@ export function verifierInvariantsReport(
       if (part.statut === 'deficit' && part.montant >= 0) problemes.push(`${nom} : un déficit positif`);
       if (part.statut !== 'deficit' && part.montant < 0) problemes.push(`${nom} : une part négative qui a un statut`);
       if (part.statut === 'sur') {
-        const retenue = declarationRetenue(r.declarations ?? [], part.origine);
+        const retenue = declarationRetenue(r.declarations ?? [], part.origine, departage);
         const confirmee = (r.confirmationsEcart ?? []).some((c) => c.periodeDebut === part.origine && c.annulee !== true);
         if (retenue === undefined && !confirmee) {
           problemes.push(`${nom} : une part sûre (origine ${part.origine}) sans déclaration ni confirmation`);
@@ -339,13 +376,20 @@ export function verifierInvariantsReport(
       if (q.report.ecart === null) continue;
       const absorbe = periodes
         .slice(periodes.indexOf(q) + 1, periodes.indexOf(bilan) + 1)
-        .some((x) => declarationRetenue(r.declarations ?? [], x.periode.debut) !== undefined);
+        .some((x) => declarationRetenue(r.declarations ?? [], x.periode.debut, departage) !== undefined);
       if (!absorbe) ouverts.push(q.report.ecart);
     }
     if (JSON.stringify(ouverts) !== JSON.stringify(rep.ecartsOuverts)) {
       problemes.push(`${nom} : la liste des écarts ouverts n'est pas celle que disent les déclarations`);
     }
-    if (rep.ecartNonResolu !== (rep.ecartsOuverts.length > 0 || (rep.aVerifier ?? 0) > 0)) {
+    const departageDeLaPeriode = bilan.periode.previsionnelle ? { retenue: undefined, ambigues: [] as string[] } : departagerReference(r.declarations ?? [], bilan.periode.debut, departage);
+    if (departageDeLaPeriode.retenue !== undefined) {
+      ambiguiteOuverte = false;
+    }
+    if (departageDeLaPeriode.ambigues.length > 0) {
+      ambiguiteOuverte = true;
+    }
+    if (rep.ecartNonResolu !== (rep.ecartsOuverts.length > 0 || (rep.aVerifier ?? 0) > 0 || ambiguiteOuverte)) {
       problemes.push(`${nom} : « écart non résolu » ne dit pas la vérité`);
     }
     // Ce que la période reçoit est ce que la précédente a donné.
@@ -361,7 +405,7 @@ export function verifierInvariantsReport(
       problemes.push(`${nom} : l'historique ne garde pas toutes les déclarations (${gardees.join(',')} au lieu de ${attendues.join(',')})`);
     }
     // La déclaration retenue est la plus récente non annulée, et seulement elle.
-    const retenueFaits = bilan.periode.previsionnelle ? undefined : declarationRetenue(r.declarations ?? [], bilan.periode.debut);
+    const retenueFaits = bilan.periode.previsionnelle ? undefined : declarationRetenue(r.declarations ?? [], bilan.periode.debut, departage);
     if ((rep.declaration?.id ?? null) !== (retenueFaits?.id ?? null)) {
       problemes.push(`${nom} : la déclaration retenue n'est pas la plus récente non annulée`);
     }
@@ -397,7 +441,7 @@ export function controlerTout(
   options: OptionsCalcul,
   controles: OptionsControles = {},
 ): string[] {
-  return [...verifierInvariantsReport(f, b, r, resultat, options, controles), ...comparerAvecReference(resultat, r)];
+  return [...verifierInvariantsReport(f, b, r, resultat, options, controles), ...comparerAvecReference(resultat, r, controles.departage ?? 'identifiant')];
 }
 
 /** Un résultat gelé : si le moteur écrit dans ses entrées, le test échoue. */

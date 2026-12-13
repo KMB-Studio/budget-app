@@ -35,6 +35,7 @@ import {
   type HistoriqueDeclaration,
   type MentionPeriode,
   type MotifDeclaration,
+  type OptionsReport,
   type PartReport,
   type RaisonFaitHorsPeriodes,
   type RaisonReportInconnu,
@@ -140,6 +141,9 @@ function lireFaits(faits: FaitsReport): FaitsLus {
     if (typeof d.faiteLe !== 'string' || Number.isNaN(Date.parse(d.faiteLe))) {
       throw new ErreurMoteur(`${contexte} : l'instant de la déclaration « ${String(d.faiteLe)} » n'est pas lisible (texte ISO 8601 attendu).`);
     }
+    if (d.rang !== undefined && d.rang !== null && (typeof d.rang !== 'number' || !Number.isSafeInteger(d.rang) || d.rang < 1)) {
+      throw new ErreurMoteur(`${contexte} : le numéro d'enregistrement « ${String(d.rang)} » n'est pas un entier supérieur ou égal à 1.`);
+    }
     declarations.push({ ...d, ajustement: d.ajustement ?? null });
   }
   const traitements: TraitementDeficit[] = [];
@@ -170,6 +174,10 @@ function lireFaits(faits: FaitsReport): FaitsLus {
 /** L'instant d'une déclaration, comparé en nombre (un décalage horaire ne change jamais l'ordre). */
 const instant = (d: DeclarationReste): number => Date.parse(d.faiteLe);
 
+/** Le numéro d'enregistrement, ou `undefined` (ancienne donnée : absent ou `null`). */
+const rangDe = (d: DeclarationReste): number | undefined => (typeof d.rang === 'number' ? d.rang : undefined);
+
+/** Ordre « identifiant » (par défaut, celui du lot 2C-1) : l'instant, puis l'identifiant. */
 function comparerDeclarations(a: DeclarationReste, b: DeclarationReste): number {
   const parInstant = instant(a) - instant(b);
   if (parInstant !== 0) {
@@ -178,15 +186,90 @@ function comparerDeclarations(a: DeclarationReste, b: DeclarationReste): number 
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-/** La plus récente non annulée est retenue ; toutes les autres restent dans l'historique, remplacées ou annulées. */
-function ordonnerDeclarations(liste: readonly DeclarationReste[]): { historique: HistoriqueDeclaration[]; retenue: DeclarationReste | null } {
-  const triees = [...liste].sort(comparerDeclarations);
-  const retenue = [...triees].reverse().find((d) => d.annulee !== true) ?? null;
+/**
+ * Ordre d'AFFICHAGE de l'historique avec l'option « enregistrement » : l'instant, puis le numéro (les déclarations sans numéro d'abord), puis
+ * l'identifiant. À égalité de tout le reste, l'identifiant ne dit RIEN de l'ordre d'enregistrement : il ne sert qu'à rendre l'affichage stable.
+ */
+function comparerPourAffichage(a: DeclarationReste, b: DeclarationReste): number {
+  const parInstant = instant(a) - instant(b);
+  if (parInstant !== 0) {
+    return parInstant;
+  }
+  const parRang = (rangDe(a) ?? 0) - (rangDe(b) ?? 0);
+  if (parRang !== 0) {
+    return parRang;
+  }
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** Celles de la liste dont la clé est la plus grande. */
+function lesPlusGrandes(liste: readonly DeclarationReste[], cle: (d: DeclarationReste) => number): DeclarationReste[] {
+  let plusGrand = -Infinity;
+  for (const d of liste) {
+    plusGrand = Math.max(plusGrand, cle(d));
+  }
+  return liste.filter((d) => cle(d) === plusGrand);
+}
+
+/**
+ * Option « enregistrement ». Parmi les déclarations NON ANNULÉES (une annulée n'a jamais existé : P-21) :
+ * - toutes numérotées : le numéro le plus élevé (l'horloge du téléphone n'y change rien) ;
+ * - sinon : l'instant le plus récent, et à instant égal le numéro le plus élevé SI toutes celles qui sont à égalité sont numérotées.
+ * Si plusieurs restent à égalité pour la dernière place, aucune n'est retenue : elles sont AMBIGUËS (aucun ordre inventé).
+ */
+function departagerParEnregistrement(actives: readonly DeclarationReste[]): { retenue: DeclarationReste | null; ambigues: DeclarationReste[] } {
+  if (actives.length === 0) {
+    return { retenue: null, ambigues: [] };
+  }
+  let candidates: DeclarationReste[];
+  if (actives.every((d) => rangDe(d) !== undefined)) {
+    candidates = lesPlusGrandes(actives, (d) => rangDe(d)!);
+  } else {
+    const aLaMemeDate = lesPlusGrandes(actives, instant);
+    candidates = aLaMemeDate.length > 1 && aLaMemeDate.every((d) => rangDe(d) !== undefined) ? lesPlusGrandes(aLaMemeDate, (d) => rangDe(d)!) : aLaMemeDate;
+  }
+  return candidates.length === 1 ? { retenue: candidates[0]!, ambigues: [] } : { retenue: null, ambigues: candidates };
+}
+
+/**
+ * La plus récente non annulée est retenue ; toutes les autres restent dans l'historique, remplacées, annulées ou (option « enregistrement »)
+ * ambiguës, auquel cas AUCUNE n'est retenue.
+ */
+function ordonnerDeclarations(
+  liste: readonly DeclarationReste[],
+  ordre: 'identifiant' | 'enregistrement',
+): { historique: HistoriqueDeclaration[]; retenue: DeclarationReste | null; ambigues: DeclarationReste[] } {
+  const enregistrement = ordre === 'enregistrement';
+  const triees = [...liste].sort(enregistrement ? comparerPourAffichage : comparerDeclarations);
+  let retenue: DeclarationReste | null;
+  let ambigues: DeclarationReste[] = [];
+  if (enregistrement) {
+    ({ retenue, ambigues } = departagerParEnregistrement(triees.filter((d) => d.annulee !== true)));
+  } else {
+    retenue = [...triees].reverse().find((d) => d.annulee !== true) ?? null;
+  }
   const historique = triees.map((d): HistoriqueDeclaration => ({
     declaration: { ...d },
-    etat: d.annulee === true ? 'annulee' : d === retenue ? 'retenue' : 'remplacee',
+    etat: d.annulee === true ? 'annulee' : d === retenue ? 'retenue' : ambigues.includes(d) ? 'ambigue' : 'remplacee',
   }));
-  return { historique, retenue };
+  return { historique, retenue, ambigues };
+}
+
+/**
+ * Le numéro d'enregistrement de la prochaine déclaration : le plus grand numéro connu + 1 (les annulées comptent : un numéro n'est jamais réutilisé),
+ * ou 1 s'il n'y en a aucun. À utiliser aussi APRÈS une restauration : la déclaration faite ensuite est toujours la dernière.
+ */
+export function prochainRangDeclaration(declarations: readonly Pick<DeclarationReste, 'rang'>[]): number {
+  let plusGrand = 0;
+  for (const d of declarations) {
+    if (typeof d.rang === 'number' && d.rang > plusGrand) {
+      plusGrand = d.rang;
+    }
+  }
+  if (plusGrand >= Number.MAX_SAFE_INTEGER) {
+    throw new ErreurMoteur('Il n\'y a plus de numéro d\'enregistrement disponible pour une déclaration (le plus grand entier sûr est atteint).');
+  }
+  return plusGrand + 1;
 }
 
 const parId = <T extends { id: string }>(a: T, b: T): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -206,8 +289,12 @@ function ajouterA<T>(table: Map<number, T[]>, index: number, element: T): void {
  * Ajoute le report à un résultat du moteur des budgets. Ne modifie jamais ses arguments ; rend un résultat qui ne partage aucun objet modifiable
  * avec les faits. Les temps 2A et 2B ne bougent pas : chaque période est celle du moteur des budgets plus le champ `report`.
  */
-export function ajouterReport(resultat: ResultatBudgets, faitsReport: FaitsReport = {}): ResultatReport {
+export function ajouterReport(resultat: ResultatBudgets, faitsReport: FaitsReport = {}, optionsReport: OptionsReport = {}): ResultatReport {
   const { declarations, traitements, confirmations } = lireFaits(faitsReport);
+  const ordre = optionsReport.ordreDesDeclarations ?? 'enregistrement';
+  if (ordre !== 'identifiant' && ordre !== 'enregistrement') {
+    throw new ErreurMoteur(`Option « ordreDesDeclarations » : « ${String(ordre)} » n'existe pas (valeurs : identifiant, enregistrement).`);
+  }
   const periodes = resultat.periodes;
   const indexParDebut = new Map<DateCivile, number>(periodes.map((p, i) => [p.periode.debut, i]));
   const premier = periodes[0]?.periode.debut;
@@ -272,12 +359,14 @@ export function ajouterReport(resultat: ResultatBudgets, faitsReport: FaitsRepor
   // `null` = le report est inconnu : il ne repart que d'une déclaration.
   let stock: PartReport[] | null = [];
   let ouverts: EcartReport[] = [];
+  // Option « enregistrement » : des déclarations ambiguës n'ont pas encore été remplacées par une déclaration plus récente.
+  let ambiguiteOuverte = false;
   const sorties: BilanPeriodeReport[] = [];
 
   for (let i = 0; i < periodes.length; i++) {
     const bilan = periodes[i]!;
     const debut = bilan.periode.debut;
-    const { historique, retenue } = ordonnerDeclarations(declParPeriode.get(i) ?? []);
+    const { historique, retenue, ambigues } = ordonnerDeclarations(declParPeriode.get(i) ?? [], ordre);
     const traitementsActifs = (traitParPeriode.get(i) ?? []).filter((t) => t.annule !== true).sort(parId);
     const confirmee = (confParPeriode.get(i) ?? []).some((c) => c.annulee !== true);
     const propre: Centimes | null = bilan.periode.previsionnelle ? null : bilan.resteLibre;
@@ -373,6 +462,10 @@ export function ajouterReport(resultat: ResultatBudgets, faitsReport: FaitsRepor
 
     if (retenue !== null) {
       ouverts = [];
+      ambiguiteOuverte = false;
+    }
+    if (ambigues.length > 0) {
+      ambiguiteOuverte = true;
     }
     if (ecart !== null) {
       ouverts.push(ecart);
@@ -436,12 +529,14 @@ export function ajouterReport(resultat: ResultatBudgets, faitsReport: FaitsRepor
       propre,
       calculeAvantDeclaration: connu ? calcule : null,
       declaration: retenue === null ? null : { ...retenue },
+      // Le champ n'existe QUE s'il y a une ambiguïté : sans égalité à départager, le résultat garde exactement la forme d'avant (activation par défaut du 13 décembre 2026).
+      ...(ordre === 'enregistrement' && ambigues.length > 0 ? { declarationsAmbigues: ambigues.map((d) => d.id).sort() } : {}),
       historique,
       ajustements,
       faitsSansEffet: sansEffet,
       ecart,
       ecartsOuverts: ouverts.map((e) => ({ ...e })),
-      ecartNonResolu: ouverts.length > 0 || (aVerifier ?? 0) > 0,
+      ecartNonResolu: ouverts.length > 0 || (aVerifier ?? 0) > 0 || ambiguiteOuverte,
       coupleSiConfirme,
       deplacementsNonCouverts,
       causes,
@@ -461,6 +556,12 @@ export function ajouterReport(resultat: ResultatBudgets, faitsReport: FaitsRepor
 }
 
 /** Calcule les périodes (temps 2A et 2B) puis y ajoute le report. Les faits du temps 2A et 2B ne sont jamais modifiés. */
-export function calculerBilansAvecReport(faits: FaitsMoteur, faitsBudgets: FaitsBudgets, faitsReport: FaitsReport, options: OptionsCalcul): ResultatReport {
-  return ajouterReport(calculerBilansAvecBudgets(faits, faitsBudgets, options), faitsReport);
+export function calculerBilansAvecReport(
+  faits: FaitsMoteur,
+  faitsBudgets: FaitsBudgets,
+  faitsReport: FaitsReport,
+  options: OptionsCalcul,
+  optionsReport: OptionsReport = {},
+): ResultatReport {
+  return ajouterReport(calculerBilansAvecBudgets(faits, faitsBudgets, options), faitsReport, optionsReport);
 }
