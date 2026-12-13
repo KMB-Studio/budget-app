@@ -22,3 +22,7 @@ export { NATURES_DES_DEPLACEMENTS, NATURES_DES_MONTANTS, NATURES_DES_REMBOURSEME
 export { repartirAuPlusGrandReste, ventilerArgentPaye } from './remboursements.ts';
 export { libelleEuros } from './deplacements.ts';
 export type * from './budgets-types.ts';
+// Temps 2C, lot 2C-1 : report entre les périodes, « il me reste X », déficit non reporté (additif : rien d'existant n'est modifié).
+export { ajouterReport, calculerBilansAvecReport } from './report.ts';
+export { MOTIFS_DECLARATION, MOTIFS_DEFICIT_NON_REPORTE, NATURES_DES_MONTANTS_REPORT } from './report-types.ts';
+export type * from './report-types.ts';
