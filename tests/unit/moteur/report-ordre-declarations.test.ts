@@ -353,6 +353,10 @@ describe('Correction 2C-1 — refus clairs et entrées intactes', () => {
     expect(retenueId(r)).toBeNull();
     expect(ambigues(r)).toEqual(['a', 'z']);
     expect(prochainRangDeclaration([{ ...cent('a'), rang: null }])).toBe(1);
+    // Un numéro « null » n'est pas un numéro 0 : face à une déclaration numérotée au même instant, on ne sait pas laquelle est la dernière.
+    const mixte = calc(f, b, { declarations: [cent('a', 3), { ...deux('z'), rang: null }] }, 1);
+    expect(retenueId(mixte)).toBeNull();
+    expect(ambigues(mixte)).toEqual(['a', 'z']);
   });
 
   it('une option inconnue est refusée', () => {
