@@ -38,6 +38,13 @@ export interface DeclarationReste {
   motif?: MotifDeclaration | null;
   /** Instant de la déclaration (texte ISO 8601) : la plus récente non annulée est retenue, les autres restent dans l'historique. */
   faiteLe: string;
+  /**
+   * Numéro d'enregistrement : entier ≥ 1, croissant, JAMAIS réutilisé (même après une annulation), conservé par les sauvegardes. Il dit dans quel ordre
+   * les déclarations ont RÉELLEMENT été enregistrées, ce que l'instant (à la seconde, horloge du téléphone) ne dit pas toujours. Absent (ou `null`) sur
+   * les anciennes données. Il ne sert qu'avec l'option `ordreDesDeclarations: 'enregistrement'` (correction du lot 2C-1, 13 décembre 2026) ;
+   * `prochainRangDeclaration` donne le numéro de la déclaration à enregistrer.
+   */
+  rang?: number | null;
   /** Annulée : n'a jamais existé pour tous les calculs (l'ajustement part avec elle) ; reste visible dans l'historique. */
   annulee?: boolean;
 }
@@ -106,7 +113,22 @@ export interface EcartReport {
   sens: 'faits-plus-bas' | 'faits-plus-haut';
 }
 
-export type EtatDeclaration = 'retenue' | 'remplacee' | 'annulee';
+/** `ambigue` : à égalité pour la dernière place, sans que l'instant ni le numéro ne départage (aucun ordre n'est inventé ; option « enregistrement »). */
+export type EtatDeclaration = 'retenue' | 'remplacee' | 'annulee' | 'ambigue';
+
+/**
+ * Comment départager deux déclarations de la même période (correction du lot 2C-1, 13 décembre 2026) :
+ * - `enregistrement` (PAR DÉFAUT depuis le 13 décembre 2026) : le numéro d'enregistrement quand toutes les déclarations non annulées en ont un, sinon
+ *   l'instant, puis le numéro pour deux déclarations numérotées au même instant ; ce que rien ne départage est AMBIGU (aucune déclaration retenue,
+ *   aucun ordre inventé) ;
+ * - `identifiant` (ancien départage, à demander explicitement) : la plus récente par l'instant, puis l'identifiant le plus grand (comportement du
+ *   lot 2C-1 avant la correction).
+ */
+export type OrdreDesDeclarations = 'identifiant' | 'enregistrement';
+
+export interface OptionsReport {
+  ordreDesDeclarations?: OrdreDesDeclarations;
+}
 
 export interface HistoriqueDeclaration {
   declaration: DeclarationReste;
@@ -166,8 +188,14 @@ export interface ReportPeriode {
   propre: Centimes | null;
   /** Le total juste avant la déclaration retenue (report compris) ; `null` si inconnu. */
   calculeAvantDeclaration: Centimes | null;
-  /** La déclaration retenue (la plus récente non annulée) ; `null` si aucune. */
+  /** La déclaration retenue (la plus récente non annulée) ; `null` si aucune, ou si plusieurs sont ambiguës (ordre « enregistrement », par défaut). */
   declaration: DeclarationReste | null;
+  /**
+   * Présent SEULEMENT s'il y a une ambiguïté (absent sinon, et toujours absent avec l'ancien départage « identifiant ») : les identifiants (dans
+   * l'ordre alphabétique, pour l'affichage : ce n'est PAS un ordre d'enregistrement) des déclarations à égalité pour la dernière place. La période
+   * se calcule alors comme sans déclaration ; une nouvelle déclaration ou l'annulation de l'une des deux lève l'ambiguïté.
+   */
+  declarationsAmbigues?: string[];
   /** TOUTES les déclarations de la période, remplacées et annulées comprises. */
   historique: HistoriqueDeclaration[];
   ajustements: AjustementReport[];

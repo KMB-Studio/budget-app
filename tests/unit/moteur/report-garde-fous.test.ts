@@ -365,11 +365,13 @@ describe('2C-1 — l\'historique garde TOUT : déclarations remplacées, annulé
     expect(rapportDe(r, MOIS(1)).report.ajustements.map((a) => a.id)).toEqual(['d2']);
   });
 
-  it('deux déclarations au même instant : l\'identifiant le plus grand l\'emporte, quel que soit l\'ordre dans lequel on les donne', () => {
+  it('deux déclarations au même instant : avec l\'ancien départage demandé explicitement, l\'identifiant le plus grand l\'emporte, quel que soit l\'ordre dans lequel on les donne', () => {
+    // Depuis l'activation par défaut de l'ordre d'enregistrement (13 décembre 2026), ce départage n'est plus le comportement par défaut : on le demande.
+    const ancien = { ordreDesDeclarations: 'identifiant' } as const;
     const a = declaration('a', MOIS(1), E('100,00'), -E('222,32'), { motif: 'autre' });
     const z = declaration('z', MOIS(1), E('200,00'), -E('122,32'), { motif: 'autre' });
-    expect(rapportDe(calculerR(f, b, { declarations: [a, z] }, 1), MOIS(1)).report.total).toBe(E('200,00'));
-    expect(rapportDe(calculerR(f, b, { declarations: [z, a] }, 1), MOIS(1)).report.total).toBe(E('200,00'));
+    expect(rapportDe(calculerR(f, b, { declarations: [a, z] }, 1, ancien), MOIS(1)).report.total).toBe(E('200,00'));
+    expect(rapportDe(calculerR(f, b, { declarations: [z, a] }, 1, ancien), MOIS(1)).report.total).toBe(E('200,00'));
   });
 
   it('toutes les déclarations annulées : la période est exactement celle d\'une période sans déclaration', () => {
