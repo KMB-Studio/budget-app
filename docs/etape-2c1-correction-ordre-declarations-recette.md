@@ -68,3 +68,18 @@ Deux déclarations « il me reste X € » d'une même période faites **à la m
 
 **Conséquence à connaître** : par défaut, deux anciennes déclarations non numérotées à la même seconde sont désormais **ambiguës** (aucune n'est retenue, aucun ordre n'est inventé) au lieu d'être départagées par l'identifiant. **L'étape 3 devra numéroter chaque déclaration** (`prochainRangDeclaration`), conserver le numéro dans la sauvegarde et proposer à l'utilisateur de lever une ambiguïté. Moteur toujours pur et non branché ; **les six points de vigilance restent en vigueur.**
 
+## 8. Vérification des propriétés financières avec la correction activée par défaut (13 décembre 2026, 15 h 10 UTC)
+
+**Demande du propriétaire** : valider les quatre modifications de tests, *« avec conservation de leur historique et vérification des propriétés financières avec la correction activée par défaut »*.
+
+**Conservation de l'historique des quatre tests modifiés.** Rien n'est supprimé de ce qu'ils vérifiaient :
+- les versions d'origine sont dans l'historique du dépôt (commit `dd0ef39` et `main`) ; la modification est isolée dans **un seul commit de tests** (`414b177`, fait avant le code) : `git diff dd0ef39 414b177 -- tests/unit/moteur/report-garde-fous.test.ts tests/unit/moteur/report-proprietes.test.ts` la montre en entier ;
+- **l'ancien départage reste testé** : ces quatre tests le demandent explicitement et continuent de passer avec leurs chiffres d'origine ;
+- les cinq tests de non-régression et leurs références ne sont pas touchés.
+
+**Propriétés financières avec l'ordre d'enregistrement PAR DÉFAUT (aucune option).** Nouveau fichier `tests/unit/moteur/report-proprietes-ordre-defaut.test.ts` (4 tests, aucun test existant touché) : mêmes preuves au hasard que `report-proprietes.test.ts`, mais **sans aucune option**, avec des faits qui portent selon les chaînes aucun numéro d'enregistrement (anciennes données), tous les numéros ou une partie seulement, et des égalités d'instant fréquentes. Propriétés vérifiées : continuité (P-1), ordre des faits sans effet (P-3), recalcul identique (P-4), **jamais de déficit masqué** (P-5, P-18), **aucun argent créé ni perdu** (P-19, P-20, total d'une chaîne retrouvé P-14), annuler = ne jamais avoir saisi (P-21), une correction ne change aucune période antérieure (P-22, S-96), entrées intactes (P-9), plus les **ambiguïtés dites exactement là où le modèle de référence les voit** et jamais « retenues ».
+- Le modèle de référence (`aides-report.ts`) reçoit un paramètre **facultatif** `departage` (défaut : l'ancien comportement, donc aucun test existant ne change) et une fonction `departagerReference` **écrite à part du moteur** (candidats explicites, aucun tri).
+- **Résultat : 20 000 chaînes et 100 000 chaînes, aucun écart.** `npm run verifier` : **1 106 / 1 106** (1 102 + 4).
+- **Écart à la méthode (dit)** : ces tests vérifient un code **déjà écrit** (l'activation était faite) ; ils n'ont donc pas échoué avant le code. Pour qu'ils prouvent quelque chose, **trois défauts volontaires** ont été mis dans le moteur, puis retirés : (1) ancien départage remis par défaut, (2) une ambiguïté tranchée par la première candidate, (3) une ambiguïté qui n'ouvre plus l'« écart non résolu » : **les trois sont détectés** (3 tests sur 4 échouent à chaque fois).
+- **Limite** : le modèle de référence et le moteur appliquent la même règle écrite dans la fiche ; si la règle elle-même était mal lue (section 3), les tests ne le verraient pas. Les chaînes tirées restent inventées ; pas encore de vraies saisies.
+
