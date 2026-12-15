@@ -3,6 +3,9 @@
 KOMBIEN est une application de gestion de budget (PWA) publiée sur GitHub Pages. Le propriétaire valide **étape par étape** :
 ne commencez jamais une étape sans son accord explicite, et ne fusionnez **jamais** dans `main` sans son accord (travail sur une branche + pull request).
 
+## Fin de tâche (consigne permanente du propriétaire, 15 décembre 2026)
+À la fin de chaque tâche réellement achevée, écrire systématiquement « ✅ TERMINÉ » en dernière ligne de la réponse. Si une décision ou une action est attendue du propriétaire, l'indiquer clairement AVANT cette mention. N'écrire « ✅ TERMINÉ » que si la tâche est réellement achevée. Consigne valable pour toutes les sessions et à conserver lors d'un futur passage à Codex (formulée sans dépendre d'un outil précis).
+
 ## Contraintes non négociables
 - **0 € de frais supplémentaires.** Aucun service payant, aucun abonnement.
 - **Aucune connexion bancaire.**
