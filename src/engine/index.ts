@@ -26,3 +26,7 @@ export type * from './budgets-types.ts';
 export { ajouterReport, calculerBilansAvecReport, prochainRangDeclaration } from './report.ts';
 export { MOTIFS_DECLARATION, MOTIFS_DEFICIT_NON_REPORTE, NATURES_DES_MONTANTS_REPORT } from './report-types.ts';
 export type * from './report-types.ts';
+// Temps 2C, lot 2C-2 : fiabilité (« certain » en option), bornes « au plus / au moins », calcul partiel, trois montants, faits datés plus tard (additif).
+export { ajouterFiabilite, calculerBilansAvecFiabilite } from './fiabilite.ts';
+export { NATURES_DES_TROIS_MONTANTS } from './fiabilite-types.ts';
+export type * from './fiabilite-types.ts';

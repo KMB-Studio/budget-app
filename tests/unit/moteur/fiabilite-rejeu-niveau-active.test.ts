@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { calculerBilansAvecReport, type BilanPeriodeReport, type FaitsBudgets, type FaitsMoteur, type FaitsReport, type PartReport } from '../../../src/engine/index';
 import { E } from './aides';
 import { depense } from './aides-budgets';
+import { RESTE_LIBRE, bud, deplacement } from './aides-deplacements';
 import { calculerF, confirmer, jeuConfirme, mois, toutRecu } from './aides-fiabilite';
 import { MOIS, declaration, jeuDeDepart, jusquaMois, melangeur, nonReporte } from './aides-report';
 import { tirerFaitsReport, tirerMonde } from './aides-report-tirages';
@@ -36,31 +37,47 @@ const aVerifierParts = (parts: readonly PartReport[]): string[] => parts.filter(
  *   - les déficits ne s'aggravent jamais (un déficit peut être absorbé par du sûr, jamais masqué : le total ne bouge pas) ;
  *   - les sommes à vérifier sont identiques ; sans période certaine avant elle, la période est strictement identique.
  */
-function comparer(sans: ReturnType<typeof calculerBilansAvecReport>, avec: ReturnType<typeof calculerF>): { problemes: string[]; rendues: number } {
+function comparer(sans: ReturnType<typeof calculerBilansAvecReport>, avec: ReturnType<typeof calculerF>): { problemes: string[]; rendues: number; interactions: number } {
   const problemes: string[] = [];
   let rendues = 0;
+  let interactions = 0;
+  let interaction = false;
   if (sans.periodes.length !== avec.periodes.length) {
-    return { problemes: ['nombre de périodes différent'], rendues };
+    return { problemes: ['nombre de périodes différent'], rendues, interactions };
   }
   sans.periodes.forEach((a, i) => {
     const b = avec.periodes[i]!;
     const nom = a.periode.debut;
     const { report: _ra, ...resteA } = a;
-    const { report: _rb, fiabilite: _f, ...resteB } = b;
+    const { report: _rb, fiabiliteDetaillee: _f, ...resteB } = b;
     if (!isDeepStrictEqual(JSON.parse(JSON.stringify(resteA)), JSON.parse(JSON.stringify(resteB)))) {
       problemes.push(`${nom} : un montant des temps 2A ou 2B a changé`);
     }
-    if (!isDeepStrictEqual(sansRepartition(a as BilanPeriodeReport), sansRepartition(b as BilanPeriodeReport))) {
-      problemes.push(`${nom} : un champ du report autre que la répartition a changé`);
+    // Ce qui ne bouge JAMAIS, même dans le cas particulier ci-dessous : le total, le reste libre propre, les ajustements décidés, la déclaration retenue.
+    if (a.report.total !== b.report.total || a.report.propre !== b.report.propre || !isDeepStrictEqual(a.report.ajustements, b.report.ajustements) || !isDeepStrictEqual(a.report.declaration, b.report.declaration)) {
+      problemes.push(`${nom} : le total, le reste libre propre, un ajustement ou la déclaration retenue a changé`);
     }
-    if (!isDeepStrictEqual(aVerifierParts(a.report.sortant), aVerifierParts(b.report.sortant)) || !isDeepStrictEqual(aVerifierParts(a.report.entrant), aVerifierParts(b.report.entrant))) {
-      problemes.push(`${nom} : une somme à vérifier a changé`);
+    // CAS PARTICULIER (difficulté signalée au propriétaire, docs/moteur-etape-2c2.md) : une période à déficit propre avec un « ne pas reporter » décidé, après une période certaine.
+    // La part sûre absorbe d'abord le déficit (R10.3, règle du temps 2C-1 inchangée), le « ne pas reporter » ne couvre que ce qui reste, et son excédent est une somme À VÉRIFIER
+    // (R10.6) : les sommes à vérifier de cette période et des suivantes peuvent alors changer, sans que le total ne change jamais.
+    const sureEntrant = (parts: readonly PartReport[]): number => somme(parts.filter((p) => p.statut === 'sur').map((p) => p.montant));
+    if (!interaction && b.report.ajustements.some((x) => x.genre === 'deficit-non-reporte') && (b.report.propre ?? 0) < 0 && sureEntrant(b.report.entrant) > sureEntrant(a.report.entrant)) {
+      interaction = true;
+      interactions += 1;
+    }
+    if (!interaction) {
+      if (!isDeepStrictEqual(sansRepartition(a as BilanPeriodeReport), sansRepartition(b as BilanPeriodeReport))) {
+        problemes.push(`${nom} : un champ du report autre que la répartition a changé`);
+      }
+      if (!isDeepStrictEqual(aVerifierParts(a.report.sortant), aVerifierParts(b.report.sortant)) || !isDeepStrictEqual(aVerifierParts(a.report.entrant), aVerifierParts(b.report.entrant))) {
+        problemes.push(`${nom} : une somme à vérifier a changé`);
+      }
     }
     if (deficits(b.report.sortant) < deficits(a.report.sortant)) {
       problemes.push(`${nom} : un déficit s'est aggravé`);
     }
-    const certainesAvant = avec.periodes.slice(0, i).filter((p) => p.fiabilite.propre.niveau === 'certain');
-    const certainesJusqueLa = avec.periodes.slice(0, i + 1).filter((p) => p.fiabilite.propre.niveau === 'certain');
+    const certainesAvant = avec.periodes.slice(0, i).filter((p) => p.fiabiliteDetaillee.propre.niveau === 'certain');
+    const certainesJusqueLa = avec.periodes.slice(0, i + 1).filter((p) => p.fiabiliteDetaillee.propre.niveau === 'certain');
     if (certainesJusqueLa.length === 0 && !isDeepStrictEqual(JSON.parse(JSON.stringify(a.report)), JSON.parse(JSON.stringify(b.report)))) {
       problemes.push(`${nom} : aucune période n'est certaine jusqu'ici, le report devrait être strictement identique`);
     }
@@ -70,13 +87,17 @@ function comparer(sans: ReturnType<typeof calculerBilansAvecReport>, avec: Retur
       if (gain < 0 || gain > possible) {
         problemes.push(`${nom} : le non confirmé a varié de ${gain}, hors de [0 ; ${possible}] (ce que les périodes certaines précédentes ont produit)`);
       }
-      if (b.report.principal - a.report.principal !== gain) {
+      // L'argent ne naît ni ne disparaît : ce que le non confirmé perd, le principal et les sommes à vérifier le gagnent (le total ne bouge jamais).
+      if (b.report.principal + (b.report.aVerifier ?? 0) - (a.report.principal + (a.report.aVerifier ?? 0)) !== gain) {
+        problemes.push(`${nom} : de l'argent a été créé ou perdu entre le principal, le non confirmé et les sommes à vérifier`);
+      }
+      if (!interaction && b.report.principal - a.report.principal !== gain) {
         problemes.push(`${nom} : de l'argent a été créé ou perdu entre le principal et le non confirmé`);
       }
       rendues += gain > 0 ? 1 : 0;
     }
   });
-  return { problemes, rendues };
+  return { problemes, rendues, interactions };
 }
 
 describe('G12 — la situation du lot 2C-1 (7 mois, déficits, déclarations, écarts, « ne pas reporter ») avec l\'option activée', () => {
@@ -103,8 +124,8 @@ describe('G12 — la situation du lot 2C-1 (7 mois, déficits, déclarations, é
     const avec = calculerF(f, b, r, 7, { niveauCertain: true });
     expect([1, 2, 3, 4, 5, 6, 7].map((n) => mois(avec, n).report.total)).toEqual([-E('77,68'), E('200,00'), -E('77,68'), E('244,64'), E('556,96'), E('879,28'), E('1 201,60')]);
     const sans = calculerBilansAvecReport(f, b, r, jusquaMois(7));
-    expect(avec.periodes.some((p) => p.fiabilite.propre.niveau === 'certain')).toBe(false);
-    expect(comparer(sans, avec)).toEqual({ problemes: [], rendues: 0 });
+    expect(avec.periodes.some((p) => p.fiabiliteDetaillee.propre.niveau === 'certain')).toBe(false);
+    expect(comparer(sans, avec)).toEqual({ problemes: [], rendues: 0, interactions: 0 });
     expect(JSON.parse(JSON.stringify(avec.periodes.map((p) => p.report)))).toEqual(JSON.parse(JSON.stringify(sans.periodes.map((p) => p.report))));
   });
 
@@ -117,7 +138,7 @@ describe('G12 — la situation du lot 2C-1 (7 mois, déficits, déclarations, é
     expect([1, 2, 3, 4, 5, 6, 7].map((n) => mois(avec, n).report.total)).toEqual([-E('77,68'), E('200,00'), -E('77,68'), E('244,64'), E('556,96'), E('879,28'), E('1 201,60')]);
     const resultat = comparer(sans, avec);
     expect(resultat.problemes).toEqual([]);
-    expect(avec.periodes.filter((p) => p.fiabilite.propre.niveau === 'certain').length).toBeGreaterThan(0);
+    expect(avec.periodes.filter((p) => p.fiabiliteDetaillee.propre.niveau === 'certain').length).toBeGreaterThan(0);
   });
 
   it('un déficit n\'est JAMAIS rendu « sûr » ni masqué par le niveau « certain » : le mois 1 (− 77,68 €) reste une part « déficit » dans le principal', () => {
@@ -125,7 +146,7 @@ describe('G12 — la situation du lot 2C-1 (7 mois, déficits, déclarations, é
     const fCertain = toutRecu(f, [1, 2, 3]);
     const bCertain: FaitsBudgets = { ...b, confirmations: [1, 2, 3].map((n) => confirmer(n, undefined, `2027-${String(n + 1).padStart(2, '0')}-09T22:00:00Z`, `conf-${n}`)) };
     const m1 = mois(calculerF(fCertain, bCertain, r, 3, { niveauCertain: true }), 1);
-    expect(m1.fiabilite.propre.niveau).toBe('certain');
+    expect(m1.fiabiliteDetaillee.propre.niveau).toBe('certain');
     expect(m1.report.sortant).toEqual([{ origine: MOIS(1), montant: -E('77,68'), statut: 'deficit' }]);
   });
 });
@@ -163,13 +184,44 @@ describe('G12 — R-C2 cas 1 : une période certaine rend sa part « sûre » (D
     expect(m2.report.principal).toBe(-E('355,36'));
   });
 
-  it('la part sûre ne dépasse jamais ce que le monde a confirmé : un mois certain dont une partie du reste libre est non confirmée par un déplacement garde cette partie non confirmée', () => {
+  it('la part sûre NÉE dans une période ne dépasse jamais son reste libre propre (les parts sûres reçues des périodes précédentes sont à part)', () => {
     const { f, b, r } = jeuConfirme([1, 2, 3], [1, 2, 3]);
     const avec = calculerF(f, b, r, 3, { niveauCertain: true });
     for (const p of avec.periodes) {
-      const sures = p.report.sortant.filter((x) => x.statut === 'sur').reduce((t, x) => t + x.montant, 0);
-      expect(sures).toBeLessThanOrEqual(Math.max(p.report.propre ?? 0, 0));
+      const nees = p.report.sortant.filter((x) => x.statut === 'sur' && x.origine === p.periode.debut).reduce((t, x) => t + x.montant, 0);
+      expect(nees).toBeLessThanOrEqual(Math.max(p.report.propre ?? 0, 0));
+      expect(nees).toBe(E('322,32'));
     }
+  });
+
+  it('un mois certain dont le reste libre porte de l\'argent NON confirmé (déplacé depuis un budget au-delà de son sûr) garde cette part « non confirmée » : jamais de l\'argent sûr créé par le niveau', () => {
+    // Mois 1 non confirmé : le budget « courses » apporte 500,00 € non confirmés au mois 2 (cumulé). Au mois 2 (certain), 700,00 € vont du budget vers le reste libre :
+    // un budget donne le sûr d'abord (500,00 € de sa dotation du mois), puis 200,00 € non confirmés (règle du temps 2B-2, M11).
+    const { f, b, r } = jeuConfirme([1, 2], [2]);
+    const dep = deplacement('d-700', '2027-02-10', E('700,00'), bud('courses'), RESTE_LIBRE);
+    const m2 = mois(calculerF(f, { ...b, deplacements: [dep] }, r, 2, { niveauCertain: true }), 2);
+    expect(m2.fiabiliteDetaillee.propre.niveau).toBe('certain');
+    expect(m2.report.propre).toBe(E('1 022,32'));
+    expect(m2.budgets.deplacements.resteLibreNonConfirme).toBe(E('200,00'));
+    expect(m2.report.sortant.filter((p) => p.origine === MOIS(2))).toEqual([
+      { origine: MOIS(2), montant: E('822,32'), statut: 'sur' },
+      { origine: MOIS(2), montant: E('200,00'), statut: 'non-confirme' },
+    ]);
+    expect(m2.report.total).toBe(E('1 344,64'));
+  });
+
+  it('DIFFICULTÉ SIGNALÉE : un « ne pas reporter » décidé sur une période à déficit, après une période certaine : la part sûre absorbe d\'abord (R10.3), l\'excédent du geste devient « à vérifier » ; le total ne bouge pas', () => {
+    // Mois 1 certain (322,32 € sûrs avec l'option). Mois 2 certain aussi : une dépense de 1 000,00 € → reste libre propre − 677,68 €. L'utilisateur décide de ne pas reporter 400,00 €.
+    const { f, b, r } = jeuConfirme([1, 2], [1, 2]);
+    const gros = depense('gros', '2027-02-10', E('1 000,00'), 'divers', { modifieeLe: '2027-02-10T10:00:00Z' });
+    const bGros: FaitsBudgets = { ...b, depenses: [gros], confirmations: [confirmer(1), confirmer(2, undefined, '2027-03-01T22:00:00Z', 'c2')] };
+    const rGeste: FaitsReport = { ...r, traitementsDeficit: [nonReporte('n2', MOIS(2), E('400,00'))] };
+    const sans = mois(calculerF(f, bGros, rGeste, 2), 2).report;
+    const avec = mois(calculerF(f, bGros, rGeste, 2, { niveauCertain: true }), 2).report;
+    // Sans l'option : aucune part sûre, le geste annule 400,00 € du déficit de 677,68 € ; le déficit restant (277,68 €) reste dans le principal.
+    expect(sans).toMatchObject({ principal: -E('277,68'), nonConfirme: E('322,32'), aVerifier: 0, total: E('44,64') });
+    // Avec l'option : les 322,32 € sûrs du mois 1 absorbent d'abord 322,32 € du déficit ; le geste couvre les 355,36 € restants ; ses 44,64 € en trop sont « à vérifier ».
+    expect(avec).toMatchObject({ principal: 0, nonConfirme: 0, aVerifier: E('44,64'), total: E('44,64'), ecartNonResolu: true });
   });
 });
 
@@ -195,7 +247,7 @@ describe('G12 — tirages au hasard : mondes du lot 2C-1 (dépenses oubliées, d
         const { problemes: trouves, rendues } = comparer(sans, avec);
         chaines += 1;
         avecPartSure += rendues > 0 ? 1 : 0;
-        avecPeriodeCertaine += avec.periodes.some((p) => p.fiabilite.propre.niveau === 'certain') ? 1 : 0;
+        avecPeriodeCertaine += avec.periodes.some((p) => p.fiabiliteDetaillee.propre.niveau === 'certain') ? 1 : 0;
         if (trouves.length > 0 && problemes.length < 10) {
           problemes.push(`monde ${numero}, chaîne ${k} : ${trouves.slice(0, 3).join(' | ')}`);
         }

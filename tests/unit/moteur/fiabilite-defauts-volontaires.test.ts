@@ -22,7 +22,7 @@ import { melangeur } from './aides-report';
 // RÉSULTAT : le moteur n'est pas modifié. Sans cette preuve, des propriétés « vertes » pourraient ne rien vérifier. Tests écrits AVANT le code.
 
 type Periode = ResultatFiabilite['periodes'][number];
-type Montant = Periode['fiabilite']['propre'];
+type Montant = Periode['fiabiliteDetaillee']['propre'];
 
 const copie = (resultat: ResultatFiabilite): ResultatFiabilite => JSON.parse(JSON.stringify(resultat)) as ResultatFiabilite;
 
@@ -70,7 +70,7 @@ function defaut(appliquer: (e: Echantillon, c: ResultatFiabilite) => boolean, mi
 }
 
 const dernier = (c: ResultatFiabilite, cas: CasTire): Periode => c.periodes[cas.mois - 1]!;
-const propreDe = (c: ResultatFiabilite, n: number): Montant => c.periodes[n - 1]!.fiabilite.propre;
+const propreDe = (c: ResultatFiabilite, n: number): Montant => c.periodes[n - 1]!.fiabiliteDetaillee.propre;
 
 describe('2C-2 — le résultat sain ne déclenche aucun contrôle, et le lot de situations exerce tout ce qu\'on veut vérifier', () => {
   it('aucun problème sur les 480 situations saines', () => {
@@ -79,9 +79,9 @@ describe('2C-2 — le résultat sain ne déclenche aucun contrôle, et le lot de
   });
 
   it('chaque état (exact, au plus, au moins, partiel) et le niveau « certain » sont bien rencontrés', () => {
-    const etats = new Set(echantillons.flatMap((e) => e.resultat.periodes.map((p) => p.fiabilite.propre.etat)));
+    const etats = new Set(echantillons.flatMap((e) => e.resultat.periodes.map((p) => p.fiabiliteDetaillee.propre.etat)));
     expect([...etats].sort()).toEqual(['au-moins', 'au-plus', 'exact', 'partiel']);
-    expect(echantillons.some((e) => e.resultat.periodes.some((p) => p.fiabilite.propre.niveau === 'certain'))).toBe(true);
+    expect(echantillons.some((e) => e.resultat.periodes.some((p) => p.fiabiliteDetaillee.propre.niveau === 'certain'))).toBe(true);
   });
 });
 
@@ -227,10 +227,10 @@ describe('2C-2 — les vérificateurs détectent les défauts volontaires des bo
     const r = defaut((e, c) => {
       const n = e.cas.mois;
       const tous = Array.from({ length: n }, (_, i) => periodeCertaineAttendue(e.cas, i + 1)).every(Boolean);
-      if (!e.cas.niveauCertain || n < 2 || tous || dernier(c, e.cas).fiabilite.total.etat === 'partiel') {
+      if (!e.cas.niveauCertain || n < 2 || tous || dernier(c, e.cas).fiabiliteDetaillee.total.etat === 'partiel') {
         return false;
       }
-      dernier(c, e.cas).fiabilite.total.niveau = 'certain';
+      dernier(c, e.cas).fiabiliteDetaillee.total.niveau = 'certain';
       return true;
     });
     expect(r.nonDetectes).toEqual([]);
@@ -238,7 +238,7 @@ describe('2C-2 — les vérificateurs détectent les défauts volontaires des bo
 
   it('défaut 13 : un total qui n\'est pas la somme des mois (un centime de plus)', () => {
     const r = defaut((e, c) => {
-      const total = dernier(c, e.cas).fiabilite.total;
+      const total = dernier(c, e.cas).fiabiliteDetaillee.total;
       if (total.etat === 'partiel' || total.valeur === null) {
         return false;
       }
@@ -251,10 +251,10 @@ describe('2C-2 — les vérificateurs détectent les défauts volontaires des bo
   it('défaut 14 : une borne qui NE traverse PAS le report (le mois suivant redevient « exact » alors qu\'un manque en amont demeure)', () => {
     const r = defaut((e, c) => {
       const n = e.cas.mois;
-      if (n < 2 || etatAttendu(e.cas, 1, n) === 'exact' || dernier(c, e.cas).fiabilite.total.etat === 'partiel') {
+      if (n < 2 || etatAttendu(e.cas, 1, n) === 'exact' || dernier(c, e.cas).fiabiliteDetaillee.total.etat === 'partiel') {
         return false;
       }
-      dernier(c, e.cas).fiabilite.total.etat = 'exact';
+      dernier(c, e.cas).fiabiliteDetaillee.total.etat = 'exact';
       return true;
     });
     expect(r.nonDetectes).toEqual([]);
@@ -285,7 +285,7 @@ describe('2C-2 — les vérificateurs détectent les défauts volontaires des tr
 
   it('défaut 15 : un fait DATÉ PLUS TARD compté comme réalisé dans l\'argent restant à ce jour', () => {
     const r = defautsMilieu((cas, p) => {
-      const t = p.fiabilite.trois;
+      const t = p.fiabiliteDetaillee.trois;
       if (reference(cas).dejaSaisi === 0 || t.argentRestant === null || t.argentRestant.valeur === null) {
         return false;
       }
@@ -297,7 +297,7 @@ describe('2C-2 — les vérificateurs détectent les défauts volontaires des tr
 
   it('défaut 16 : le PASSAGE D\'UNE DATE pris pour un paiement (une échéance passée non saisie ne rend pas l\'argent restant exact)', () => {
     const r = defautsMilieu((cas, p) => {
-      const t = p.fiabilite.trois;
+      const t = p.fiabiliteDetaillee.trois;
       if (etatArgentAttendu(cas) === 'exact' || t.argentRestant === null) {
         return false;
       }
@@ -312,7 +312,7 @@ describe('2C-2 — les vérificateurs détectent les défauts volontaires des tr
       if (reference(cas).dejaSaisi === 0) {
         return false;
       }
-      p.fiabilite.trois.termes.dejaSaisiDatePlusTard = 0;
+      p.fiabiliteDetaillee.trois.termes.dejaSaisiDatePlusTard = 0;
       return true;
     });
     expect(r.nonDetectes).toEqual([]);
@@ -323,7 +323,7 @@ describe('2C-2 — les vérificateurs détectent les défauts volontaires des tr
       if (reference(cas).budgetsRestants === 0) {
         return false;
       }
-      p.fiabilite.trois.restePrevisionnel.valeur = p.fiabilite.trois.resteLibre.valeur;
+      p.fiabiliteDetaillee.trois.restePrevisionnel.valeur = p.fiabiliteDetaillee.trois.resteLibre.valeur;
       return true;
     });
     expect(r.nonDetectes).toEqual([]);
@@ -331,7 +331,7 @@ describe('2C-2 — les vérificateurs détectent les défauts volontaires des tr
 
   it('défaut 19 : une chaîne qui ne se referme pas mais se déclare « juste » (un centime d\'écart)', () => {
     const r = defautsMilieu((_cas, p) => {
-      const t = p.fiabilite.trois;
+      const t = p.fiabiliteDetaillee.trois;
       if (t.restePrevisionnel.valeur === null) {
         return false;
       }
@@ -344,7 +344,7 @@ describe('2C-2 — les vérificateurs détectent les défauts volontaires des tr
 
   it('défaut 20 : le reste libre ou le reste prévisionnel présentés comme « certains »', () => {
     const r = defautsMilieu((_cas, p) => {
-      p.fiabilite.trois.resteLibre.niveau = 'certain';
+      p.fiabiliteDetaillee.trois.resteLibre.niveau = 'certain';
       return true;
     });
     expect(r.nonDetectes).toEqual([]);
@@ -352,10 +352,10 @@ describe('2C-2 — les vérificateurs détectent les défauts volontaires des tr
 
   it('défaut 21 : une échéance passée non saisie qui disparaît de la liste (elle devient invisible)', () => {
     const r = defautsMilieu((_cas, p) => {
-      if (p.fiabilite.trois.echeancesPasseesNonConfirmees.length === 0) {
+      if (p.fiabiliteDetaillee.trois.echeancesPasseesNonConfirmees.length === 0) {
         return false;
       }
-      p.fiabilite.trois.echeancesPasseesNonConfirmees = [];
+      p.fiabiliteDetaillee.trois.echeancesPasseesNonConfirmees = [];
       return true;
     });
     expect(r.nonDetectes).toEqual([]);
@@ -366,7 +366,7 @@ describe('2C-2 — les vérificateurs détectent les défauts volontaires des tr
       if (reference(cas).futurs === 0) {
         return false;
       }
-      p.fiabilite.trois.faitsDatesPlusTard = [];
+      p.fiabiliteDetaillee.trois.faitsDatesPlusTard = [];
       return true;
     });
     expect(r.nonDetectes).toEqual([]);

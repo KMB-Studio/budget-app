@@ -105,7 +105,7 @@ export function calculerF(f: FaitsMoteur, b: FaitsBudgets, r: FaitsReport, mois:
     : calculerBilansAvecFiabilite(f, b, r, options, extra.optionsReport, optionsFiabilite);
 }
 
-/** Le bilan (avec son champ `fiabilite`) du mois `n` de 2027. */
+/** Le bilan (avec son champ `fiabiliteDetaillee`) du mois `n` de 2027. */
 export function mois(resultat: ResultatFiabilite, n: number): BilanPeriodeFiabilite {
   const bilan = resultat.periodes.find((p) => p.periode.debut === MOIS(n));
   if (bilan === undefined) {
@@ -134,7 +134,7 @@ export const montantDuMois = (regleId: string, n: number, montant: Centimes): St
 });
 
 /** Les 4 conditions de R19.5 sont lues dans le résultat : une borne n'existe jamais sans sa justification (voir fiabilite-proprietes.test.ts). */
-export const valeur = (resultat: ResultatFiabilite, n: number): Centimes | null => mois(resultat, n).fiabilite.propre.valeur;
+export const valeur = (resultat: ResultatFiabilite, n: number): Centimes | null => mois(resultat, n).fiabiliteDetaillee.propre.valeur;
 
 /** Un calcul sans fait de report ni de budget (tous les mois du jeu de départ, rien reçu, rien confirmé). */
 export function jeuSimple(supplementF: Partial<FaitsMoteur> = {}, supplementB: Partial<FaitsBudgets> = {}): { f: FaitsMoteur; b: FaitsBudgets; r: FaitsReport } {

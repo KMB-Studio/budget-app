@@ -58,7 +58,7 @@ const CONFIRME_AU_15 = [confirmer(1, MI_JANVIER, '2027-01-15T22:00:00Z')];
 describe('G7 — CP-13 : les trois montants en milieu de période', () => {
   it('argent restant à ce jour 1 925,00 € → reste prévisionnel 1 157,32 € → reste libre 297,32 €', () => {
     const { f, b } = cp13();
-    const t = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabilite.trois;
+    const t = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(t.dateDuCalcul).toBe(MI_JANVIER);
     expect(t.argentRestant?.valeur).toBe(E('1 925,00'));
     expect(t.restePrevisionnel.valeur).toBe(E('1 157,32'));
@@ -67,7 +67,7 @@ describe('G7 — CP-13 : les trois montants en milieu de période', () => {
 
   it('les termes de la chaîne : charges à venir 567,68 €, épargne à verser 200,00 €, budgets restants 860,00 €, aucun revenu à venir, aucun fait daté plus tard', () => {
     const { f, b } = cp13();
-    const t = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabilite.trois;
+    const t = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(t.termes).toMatchObject({
       revenusAVenir: 0,
       chargesAVenir: E('567,68'),
@@ -83,7 +83,7 @@ describe('G7 — CP-13 : les trois montants en milieu de période', () => {
   it('la chaîne est EXACTE : argent restant + à venir = reste prévisionnel ; reste prévisionnel − budgets restants = reste libre (rien n\'est compté deux fois)', () => {
     const { f, b } = cp13();
     const p = mois(calculerF(f, b, {}, 1, AU_15), 1);
-    const { argentRestant, restePrevisionnel, resteLibre, termes } = p.fiabilite.trois;
+    const { argentRestant, restePrevisionnel, resteLibre, termes } = p.fiabiliteDetaillee.trois;
     expect(argentRestant!.valeur! + termes.revenusAVenir - termes.chargesAVenir - termes.epargneAVenir + termes.dejaSaisiDatePlusTard).toBe(restePrevisionnel.valeur);
     expect(restePrevisionnel.valeur! - termes.budgetsRestants).toBe(resteLibre.valeur);
     expect(resteLibre.valeur).toBe(p.resteLibre); // le reste libre du moteur n'a pas bougé
@@ -100,7 +100,7 @@ describe('G7 — CP-13 : les trois montants en milieu de période', () => {
 
   it('chaque montant porte sa NATURE (« calculé d\'après vos saisies ») et aucun mot interdit (« en banque », « disponible », « solde ») ne figure dans les trois montants', () => {
     const { f, b } = cp13();
-    const t = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabilite.trois;
+    const t = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(t.natures).toEqual({
       argentRestant: 'calcule-d-apres-les-saisies',
       restePrevisionnel: 'calcule-d-apres-les-saisies',
@@ -114,40 +114,40 @@ describe('G7 — la fiabilité PROPRE à chaque montant (R18.4, R19)', () => {
   it('dépenses non confirmées : l\'argent restant est « probable » au mieux (jamais « certain »), « d\'après vos dépenses saisies »', () => {
     const { f, b } = cp13();
     const p = mois(calculerF(f, b, {}, 1, { ...AU_15, niveauCertain: true }), 1);
-    expect(p.fiabilite.depensesAJour).toBe(false);
-    expect(p.fiabilite.trois.argentRestant).toMatchObject({ etat: 'exact', valeur: E('1 925,00'), niveau: 'probable' });
+    expect(p.fiabiliteDetaillee.depensesAJour).toBe(false);
+    expect(p.fiabiliteDetaillee.trois.argentRestant).toMatchObject({ etat: 'exact', valeur: E('1 925,00'), niveau: 'probable' });
   });
 
   it('dépenses à jour au 15 janvier + option activée + tout confirmé : l\'argent restant est « certain »', () => {
     const { f, b } = cp13();
     const p = mois(calculerF(f, { ...b, confirmations: CONFIRME_AU_15 }, {}, 1, { ...AU_15, niveauCertain: true }), 1);
-    expect(p.fiabilite.depensesAJour).toBe(true);
-    expect(p.fiabilite.trois.argentRestant).toMatchObject({ etat: 'exact', valeur: E('1 925,00'), niveau: 'certain' });
+    expect(p.fiabiliteDetaillee.depensesAJour).toBe(true);
+    expect(p.fiabiliteDetaillee.trois.argentRestant).toMatchObject({ etat: 'exact', valeur: E('1 925,00'), niveau: 'certain' });
   });
 
   it('SANS l\'option, l\'argent restant n\'est jamais « certain », même avec des dépenses à jour (D-C25)', () => {
     const { f, b } = cp13();
     const p = mois(calculerF(f, { ...b, confirmations: CONFIRME_AU_15 }, {}, 1, AU_15), 1);
-    expect(p.fiabilite.trois.argentRestant?.niveau).toBe('probable');
+    expect(p.fiabiliteDetaillee.trois.argentRestant?.niveau).toBe('probable');
   });
 
   it('une confirmation « jusqu\'au 10 janvier » seulement ne rend pas l\'argent restant du 15 « certain »', () => {
     const { f, b } = cp13();
     const confirmation = [confirmer(1, '2027-01-10', '2027-01-10T22:00:00Z')];
     const p = mois(calculerF(f, { ...b, confirmations: confirmation }, {}, 1, { ...AU_15, niveauCertain: true }), 1);
-    expect(p.fiabilite.trois.argentRestant?.niveau).toBe('probable');
+    expect(p.fiabiliteDetaillee.trois.argentRestant?.niveau).toBe('probable');
   });
 
   it('le reste prévisionnel et le reste libre ne sont JAMAIS « certains » : ils reposent sur des montants prévus et sur des réservations (probable tant que rien ne manque)', () => {
     const { f, b } = cp13();
     const p = mois(calculerF(f, { ...b, confirmations: CONFIRME_AU_15 }, {}, 1, { ...AU_15, niveauCertain: true }), 1);
-    expect(p.fiabilite.trois.restePrevisionnel.niveau).toBe('probable');
-    expect(p.fiabilite.trois.resteLibre.niveau).toBe('probable');
+    expect(p.fiabiliteDetaillee.trois.restePrevisionnel.niveau).toBe('probable');
+    expect(p.fiabiliteDetaillee.trois.resteLibre.niveau).toBe('probable');
   });
 
   it('SANS date de calcul (le moteur n\'a pas d\'horloge) : AUCUN argent restant à ce jour (null, jamais zéro) ; le reste prévisionnel et le reste libre restent donnés', () => {
     const { f, b } = cp13();
-    const t = mois(calculerF(f, b, {}, 1, { aujourdhui: null }), 1).fiabilite.trois;
+    const t = mois(calculerF(f, b, {}, 1, { aujourdhui: null }), 1).fiabiliteDetaillee.trois;
     expect(t.dateDuCalcul).toBeNull();
     expect(t.argentRestant).toBeNull();
     expect(t.restePrevisionnel.valeur).not.toBeNull();
@@ -160,9 +160,9 @@ describe('G7 — la fiabilité PROPRE à chaque montant (R18.4, R19)', () => {
     const { f, b } = cp13({ regles });
     const p = mois(calculerF(f, { ...b, confirmations: CONFIRME_AU_15 }, {}, 1, { ...AU_15, niveauCertain: true }), 1);
     expect(p.estimes).toEqual(['assurance@2027-01-22']);
-    expect(p.fiabilite.trois.restePrevisionnel.niveau).toBe('probable');
-    expect(p.fiabilite.trois.resteLibre.niveau).toBe('probable');
-    expect(p.fiabilite.trois.argentRestant).toMatchObject({ valeur: E('1 925,00'), niveau: 'certain' });
+    expect(p.fiabiliteDetaillee.trois.restePrevisionnel.niveau).toBe('probable');
+    expect(p.fiabiliteDetaillee.trois.resteLibre.niveau).toBe('probable');
+    expect(p.fiabiliteDetaillee.trois.argentRestant).toMatchObject({ valeur: E('1 925,00'), niveau: 'certain' });
   });
 });
 
@@ -170,7 +170,7 @@ describe('G7 — le passage d\'une date n\'est PAS une preuve de paiement (R19.4
   it('l\'EDF du 12 janvier n\'est pas saisie comme payée : elle reste « attendue », l\'argent restant devient « au plus 2 015,00 € » (peut-être déjà payée, alors 1 925,00 €)', () => {
     const { f, b } = cp13({}, {}, ['salaire', 'loyer', 'credit', 'abonnement']);
     const p = mois(calculerF(f, { ...b, confirmations: CONFIRME_AU_15 }, {}, 1, AU_15), 1);
-    const t = p.fiabilite.trois;
+    const t = p.fiabiliteDetaillee.trois;
     expect(t.echeancesPasseesNonConfirmees).toEqual(['edf@2027-01-12']);
     expect(t.argentRestant).toMatchObject({ etat: 'au-plus', valeur: E('2 015,00'), sens: 'bas' });
     expect(t.argentRestant?.valeur).not.toBe(E('1 925,00'));
@@ -178,7 +178,7 @@ describe('G7 — le passage d\'une date n\'est PAS une preuve de paiement (R19.4
 
   it('… et le reste prévisionnel et le reste libre ne bougent pas : l\'EDF est toujours à payer (charges à venir 657,68 €)', () => {
     const { f, b } = cp13({}, {}, ['salaire', 'loyer', 'credit', 'abonnement']);
-    const t = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabilite.trois;
+    const t = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(t.termes.chargesAVenir).toBe(E('657,68'));
     expect(t.restePrevisionnel.valeur).toBe(E('1 157,32'));
     expect(t.resteLibre.valeur).toBe(E('297,32'));
@@ -187,17 +187,17 @@ describe('G7 — le passage d\'une date n\'est PAS une preuve de paiement (R19.4
 
   it('le salaire du 1er n\'est pas saisi comme reçu : « au moins − 1 575,00 € » (peut-être reçu, alors plus haut), seulement si les dépenses sont à jour', () => {
     const { f, b } = cp13({}, {}, ['loyer', 'credit', 'abonnement', 'edf']);
-    const aJour = mois(calculerF(f, { ...b, confirmations: CONFIRME_AU_15 }, {}, 1, AU_15), 1).fiabilite.trois;
+    const aJour = mois(calculerF(f, { ...b, confirmations: CONFIRME_AU_15 }, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(aJour.echeancesPasseesNonConfirmees).toEqual(['salaire@2027-01-01']);
     expect(aJour.argentRestant).toMatchObject({ etat: 'au-moins', valeur: -E('1 575,00'), sens: 'haut' });
-    const pasAJour = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabilite.trois;
+    const pasAJour = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(pasAJour.argentRestant).toMatchObject({ etat: 'partiel', valeur: null });
     expect(pasAJour.argentRestant?.raisons).toContain('depenses-non-a-jour');
   });
 
   it('un revenu ET une charge passés non saisis (sens opposés) → calcul partiel, jamais une borne', () => {
     const { f, b } = cp13({}, {}, ['loyer', 'credit', 'abonnement']);
-    const t = mois(calculerF(f, { ...b, confirmations: CONFIRME_AU_15 }, {}, 1, AU_15), 1).fiabilite.trois;
+    const t = mois(calculerF(f, { ...b, confirmations: CONFIRME_AU_15 }, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(t.echeancesPasseesNonConfirmees.sort()).toEqual(['edf@2027-01-12', 'salaire@2027-01-01']);
     expect(t.argentRestant).toMatchObject({ etat: 'partiel', valeur: null, sens: 'mixte' });
     expect(t.argentRestant?.raisons).toContain('sens-opposes');
@@ -207,7 +207,7 @@ describe('G7 — le passage d\'une date n\'est PAS une preuve de paiement (R19.4
     const tousSaufEpargne = JEU_CP13.map((e) => e.id).filter((id) => id !== 'epargne');
     const { f, b } = cp13({}, {}, tousSaufEpargne);
     const confirmation = [confirmer(1, '2027-01-30', '2027-01-30T22:00:00Z')];
-    const t = mois(calculerF(f, { ...b, confirmations: confirmation }, {}, 1, { aujourdhui: '2027-01-30' }), 1).fiabilite.trois;
+    const t = mois(calculerF(f, { ...b, confirmations: confirmation }, {}, 1, { aujourdhui: '2027-01-30' }), 1).fiabiliteDetaillee.trois;
     expect(t.echeancesPasseesNonConfirmees).toEqual(['epargne@2027-01-28']);
     expect(t.argentRestant).toMatchObject({ etat: 'au-plus', valeur: E('1 357,32'), sens: 'bas' });
     expect(t.termes.epargneAVenir).toBe(E('200,00'));
@@ -215,7 +215,7 @@ describe('G7 — le passage d\'une date n\'est PAS une preuve de paiement (R19.4
 
   it('une échéance qui n\'est pas ENCORE passée (l\'assurance du 22) n\'est pas un manque : l\'argent restant reste un montant', () => {
     const { f, b } = cp13();
-    const t = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabilite.trois;
+    const t = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(t.echeancesPasseesNonConfirmees).not.toContain('assurance@2027-01-22');
     expect(t.argentRestant?.etat).toBe('exact');
   });
@@ -226,7 +226,7 @@ describe('G7 — D-C29 = A : un fait déjà saisi mais DATÉ PLUS TARD est « pr
     const { f, b } = cp13();
     const futur = depense('plein', '2027-01-20', E('30,00'), 'courses');
     const p = mois(calculerF(f, { ...b, depenses: [...(b.depenses ?? []), futur] }, {}, 1, AU_15), 1);
-    const t = p.fiabilite.trois;
+    const t = p.fiabiliteDetaillee.trois;
     expect(t.argentRestant?.valeur).toBe(E('1 925,00'));
     expect(t.termes.dejaSaisiDatePlusTard).toBe(-E('30,00'));
     expect(t.restePrevisionnel.valeur).toBe(E('1 127,32'));
@@ -239,7 +239,7 @@ describe('G7 — D-C29 = A : un fait déjà saisi mais DATÉ PLUS TARD est « pr
   it('une dépense HORS BUDGET datée plus tard baisse le reste libre (267,32 €, comportement du temps 2A conservé) mais PAS l\'argent restant à ce jour', () => {
     const { f, b } = cp13();
     const futur = depense('cadeau-futur', '2027-01-20', E('30,00'), 'cadeaux');
-    const t = mois(calculerF(f, { ...b, depenses: [...(b.depenses ?? []), futur] }, {}, 1, AU_15), 1).fiabilite.trois;
+    const t = mois(calculerF(f, { ...b, depenses: [...(b.depenses ?? []), futur] }, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(t.argentRestant?.valeur).toBe(E('1 925,00'));
     expect(t.resteLibre.valeur).toBe(E('267,32'));
     expect(t.restePrevisionnel.valeur).toBe(E('1 127,32'));
@@ -248,7 +248,7 @@ describe('G7 — D-C29 = A : un fait déjà saisi mais DATÉ PLUS TARD est « pr
 
   it('une rentrée occasionnelle de 100,00 € saisie pour le 20 janvier : exclue de l\'argent restant, jamais présentée comme reçue (reste prévisionnel 1 257,32 €)', () => {
     const { f, b } = cp13({ rentreesOccasionnelles: [{ id: 'vente', dateReelle: '2027-01-20', montant: E('100,00'), libelle: 'Vente' }] });
-    const t = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabilite.trois;
+    const t = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(t.argentRestant?.valeur).toBe(E('1 925,00'));
     expect(t.termes.dejaSaisiDatePlusTard).toBe(E('100,00'));
     expect(t.restePrevisionnel.valeur).toBe(E('1 257,32'));
@@ -259,7 +259,7 @@ describe('G7 — D-C29 = A : un fait déjà saisi mais DATÉ PLUS TARD est « pr
   it('le SALAIRE saisi « reçu » mais avec une date réelle du 20 janvier : prévu, pas réalisé au 15 → argent restant − 1 575,00 €, mais PAS une échéance passée non confirmée', () => {
     const { f, b } = cp13({}, {}, ['loyer', 'credit', 'abonnement', 'edf']);
     const f2 = avecRecus(f, [recuLe('salaire', 1, '2027-01-20')]);
-    const t = mois(calculerF(f2, b, {}, 1, AU_15), 1).fiabilite.trois;
+    const t = mois(calculerF(f2, b, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(t.echeancesPasseesNonConfirmees).toEqual([]);
     expect(t.argentRestant?.valeur).toBe(-E('1 575,00'));
     expect(t.termes.dejaSaisiDatePlusTard).toBe(E('3 500,00'));
@@ -270,7 +270,7 @@ describe('G7 — D-C29 = A : un fait déjà saisi mais DATÉ PLUS TARD est « pr
   it('le LOYER saisi « payé » avec une date réelle du 20 janvier : prévu, pas réalisé au 15 → argent restant 3 025,00 € (jamais 1 925,00 €) ; reste prévisionnel inchangé', () => {
     const { f, b } = cp13({}, {}, ['salaire', 'credit', 'abonnement', 'edf']);
     const f2 = avecRecus(f, [recuLe('loyer', 1, '2027-01-20')]);
-    const t = mois(calculerF(f2, b, {}, 1, AU_15), 1).fiabilite.trois;
+    const t = mois(calculerF(f2, b, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(t.argentRestant?.valeur).toBe(E('3 025,00'));
     expect(t.termes.dejaSaisiDatePlusTard).toBe(-E('1 100,00'));
     expect(t.termes.chargesAVenir).toBe(E('567,68'));
@@ -280,7 +280,7 @@ describe('G7 — D-C29 = A : un fait déjà saisi mais DATÉ PLUS TARD est « pr
 
   it('un REMBOURSEMENT de 20,00 € des courses daté du 20 janvier : exclu de l\'argent restant, jamais compté comme reçu ; reste prévisionnel 1 177,32 €, reste libre 297,32 €', () => {
     const { f, b } = cp13();
-    const t = mois(calculerF(f, { ...b, remboursements: [rembourse('rb-courses', '2027-01-20', E('20,00'), 'courses-1')] }, {}, 1, AU_15), 1).fiabilite.trois;
+    const t = mois(calculerF(f, { ...b, remboursements: [rembourse('rb-courses', '2027-01-20', E('20,00'), 'courses-1')] }, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(t.argentRestant?.valeur).toBe(E('1 925,00'));
     expect(t.termes.dejaSaisiDatePlusTard).toBe(E('20,00'));
     expect(t.restePrevisionnel.valeur).toBe(E('1 177,32'));
@@ -292,7 +292,7 @@ describe('G7 — D-C29 = A : un fait déjà saisi mais DATÉ PLUS TARD est « pr
   it('le MÊME fait, daté du jour du calcul (le 15), est RÉALISÉ : la date du calcul est incluse', () => {
     const { f, b } = cp13();
     const dujour = depense('plein', '2027-01-15', E('30,00'), 'courses');
-    const t = mois(calculerF(f, { ...b, depenses: [...(b.depenses ?? []), dujour] }, {}, 1, AU_15), 1).fiabilite.trois;
+    const t = mois(calculerF(f, { ...b, depenses: [...(b.depenses ?? []), dujour] }, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(t.argentRestant?.valeur).toBe(E('1 895,00'));
     expect(t.termes.dejaSaisiDatePlusTard).toBe(0);
     expect(t.faitsDatesPlusTard).toEqual([]);
@@ -301,7 +301,7 @@ describe('G7 — D-C29 = A : un fait déjà saisi mais DATÉ PLUS TARD est « pr
   it('le même calcul fait le 25 janvier : le fait du 20 devient RÉALISÉ (la date du calcul est un paramètre, rien n\'est stocké)', () => {
     const { f, b } = cp13();
     const futur = depense('plein', '2027-01-20', E('30,00'), 'courses');
-    const tard = mois(calculerF(f, { ...b, depenses: [...(b.depenses ?? []), futur] }, {}, 1, { aujourdhui: '2027-01-25' }), 1).fiabilite.trois;
+    const tard = mois(calculerF(f, { ...b, depenses: [...(b.depenses ?? []), futur] }, {}, 1, { aujourdhui: '2027-01-25' }), 1).fiabiliteDetaillee.trois;
     expect(tard.faitsDatesPlusTard).toEqual([]);
     expect(tard.termes.dejaSaisiDatePlusTard).toBe(0);
   });
@@ -310,8 +310,8 @@ describe('G7 — D-C29 = A : un fait déjà saisi mais DATÉ PLUS TARD est « pr
     const { f, b } = cp13();
     const futur = depense('plein', '2027-01-20', E('30,00'), 'courses');
     const p = mois(calculerF(f, { ...b, depenses: [...(b.depenses ?? []), futur], confirmations: CONFIRME_AU_15 }, {}, 1, { ...AU_15, niveauCertain: true }), 1);
-    expect(p.fiabilite.trois.argentRestant?.niveau).toBe('certain'); // la dépense datée du 20 n'entre pas dans la couverture du 15…
-    expect(p.fiabilite.trois.restePrevisionnel.niveau).toBe('probable'); // … mais le reste prévisionnel contient un fait prévu : jamais « certain »
+    expect(p.fiabiliteDetaillee.trois.argentRestant?.niveau).toBe('certain'); // la dépense datée du 20 n'entre pas dans la couverture du 15…
+    expect(p.fiabiliteDetaillee.trois.restePrevisionnel.niveau).toBe('probable'); // … mais le reste prévisionnel contient un fait prévu : jamais « certain »
   });
 });
 
@@ -326,7 +326,7 @@ describe('G7 — avec le report et les cumulés (R18.1 : « report et sommes dé
   it('au mois 2, l\'argent restant contient les cumulés entrants des budgets ; la chaîne reste exacte', () => {
     const { f, b } = deuxMois();
     const p = mois(calculerF(f, b, {}, 2, { aujourdhui: '2027-02-15' }), 2);
-    const t = p.fiabilite.trois;
+    const t = p.fiabiliteDetaillee.trois;
     expect(t.argentRestant?.valeur).toBe(E('2 000,00') + p.budgets.cumulesEntrants);
     expect(t.termes.budgetsRestants).toBe(p.budgets.budgetsRestants);
     expect(t.termes.juste).toBe(true);
@@ -336,7 +336,7 @@ describe('G7 — avec le report et les cumulés (R18.1 : « report et sommes dé
   it('`avecReport` ajoute le report entrant (322,32 €) aux trois montants ; le reste libre « avec report » est le total du report du mois', () => {
     const { f, b } = deuxMois();
     const p = mois(calculerF(f, b, {}, 2, { aujourdhui: '2027-02-15' }), 2);
-    const t = p.fiabilite.trois;
+    const t = p.fiabiliteDetaillee.trois;
     expect(t.avecReport).not.toBeNull();
     expect(t.avecReport?.entrant).toBe(E('322,32'));
     expect(t.avecReport?.argentRestant).toBe(t.argentRestant!.valeur! + E('322,32'));
@@ -349,13 +349,13 @@ describe('G7 — avec le report et les cumulés (R18.1 : « report et sommes dé
     const f2: FaitsMoteur = { ...f, completude: { revenus: 'complete', charges: 'complete', budgets: 'complete', epargne: [{ etat: 'a-completer', depuis: '2020-01-01' }, { etat: 'complete', depuis: '2027-02-01' }] } };
     const p = mois(calculerF(f2, b, {}, 2, { aujourdhui: '2027-02-15' }), 2);
     expect(p.report.connu).toBe(false);
-    expect(p.fiabilite.trois.avecReport).toBeNull();
-    expect(p.fiabilite.trois.argentRestant?.valeur).not.toBeNull();
+    expect(p.fiabiliteDetaillee.trois.avecReport).toBeNull();
+    expect(p.fiabiliteDetaillee.trois.argentRestant?.valeur).not.toBeNull();
   });
 
   it('le premier mois n\'a aucun report : `avecReport` vaut zéro à ajouter (entrant 0,00 €), jamais « inconnu »', () => {
     const { f, b } = cp13();
-    const t = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabilite.trois;
+    const t = mois(calculerF(f, b, {}, 1, AU_15), 1).fiabiliteDetaillee.trois;
     expect(t.avecReport).toMatchObject({ entrant: 0, argentRestant: E('1 925,00'), restePrevisionnel: E('1 157,32'), resteLibre: E('297,32') });
   });
 });

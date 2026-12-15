@@ -262,9 +262,9 @@ export function verifierFiabilite(cas: CasTire, resultat: ResultatFiabilite): st
       problemes.push(`mois ${n} : la période est « à vérifier » alors que le tirage n'a aucune incohérence (${bilan.incoherences.map((k) => k.code).join(', ')})`);
       continue;
     }
-    const verifs: { nom: string; montant: ResultatFiabilite['periodes'][number]['fiabilite']['propre']; vrai: Centimes; observe: Centimes; de: number }[] = [
-      { nom: 'propre', montant: bilan.fiabilite.propre, vrai: resteLibreVrai(cas, n), observe: resteLibreObserve(cas, n), de: n },
-      { nom: 'total', montant: bilan.fiabilite.total, vrai: totalVrai(cas, n), observe: totalObserve(cas, n), de: 1 },
+    const verifs: { nom: string; montant: ResultatFiabilite['periodes'][number]['fiabiliteDetaillee']['propre']; vrai: Centimes; observe: Centimes; de: number }[] = [
+      { nom: 'propre', montant: bilan.fiabiliteDetaillee.propre, vrai: resteLibreVrai(cas, n), observe: resteLibreObserve(cas, n), de: n },
+      { nom: 'total', montant: bilan.fiabiliteDetaillee.total, vrai: totalVrai(cas, n), observe: totalObserve(cas, n), de: 1 },
     ];
     for (const { nom, montant, vrai, observe, de } of verifs) {
       const etiquette = `mois ${n}, ${nom}`;
@@ -295,12 +295,12 @@ export function verifierFiabilite(cas: CasTire, resultat: ResultatFiabilite): st
       }
     }
     // Le niveau « certain » d'une PÉRIODE : exactement quand les conditions de R19.2 sont toutes vraies (option activée), jamais sans l'option.
-    const certaine = bilan.fiabilite.propre.niveau === 'certain';
+    const certaine = bilan.fiabiliteDetaillee.propre.niveau === 'certain';
     if (certaine !== periodeCertaineAttendue(cas, n)) {
       problemes.push(`mois ${n} : niveau « certain » ${certaine ? 'donné à tort' : 'refusé à tort'} (option ${cas.niveauCertain ? 'activée' : 'désactivée'})`);
     }
     // Un total « certain » exige que TOUS les mois jusqu'à lui soient certains.
-    if (bilan.fiabilite.total.niveau === 'certain') {
+    if (bilan.fiabiliteDetaillee.total.niveau === 'certain') {
       const tous = Array.from({ length: n }, (_, i) => periodeCertaineAttendue(cas, i + 1)).every(Boolean);
       if (!tous) {
         problemes.push(`mois ${n} : total « certain » alors qu'un mois précédent ne l'est pas`);
@@ -457,7 +457,7 @@ export function etatArgentAttendu(cas: CasMilieu): EtatArgent {
 /** Les problèmes des trois montants d'un bilan, comparés au calcul de référence. */
 export function verifierTroisMontants(cas: CasMilieu, bilan: ResultatFiabilite['periodes'][number]): string[] {
   const attendu = reference(cas);
-  const t = bilan.fiabilite.trois;
+  const t = bilan.fiabiliteDetaillee.trois;
   const erreurs: string[] = [];
   const etatA = etatArgentAttendu(cas);
   if (t.argentRestant === null) {

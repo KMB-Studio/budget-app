@@ -19,7 +19,7 @@ import { choisir } from './aides-report-tirages';
 const NOMBRE = Number(process.env['KOMBIEN_CAS_ALEATOIRES'] ?? '20000');
 const DELAI = Math.max(300_000, NOMBRE * 40);
 
-const sansFiabilite = (valeur: unknown): unknown => JSON.parse(JSON.stringify(valeur, (cle, v: unknown) => (cle === 'fiabilite' ? undefined : v))) as unknown;
+const sansFiabilite = (valeur: unknown): unknown => JSON.parse(JSON.stringify(valeur, (cle, v: unknown) => (cle === 'fiabiliteDetaillee' ? undefined : v))) as unknown;
 
 describe('G9 — P-6 : une borne ou un « certain » annoncé est VRAI dans le monde vrai', () => {
   it.each([false, true])(`${NOMBRE} situations au hasard (option niveauCertain = %s) : états, valeurs, bornes et niveaux`, (niveauCertain) => {
@@ -35,13 +35,13 @@ describe('G9 — P-6 : une borne ou un « certain » annoncé est VRAI dans le m
       }
       const dernier = resultat.periodes[cas.mois - 1];
       if (dernier !== undefined) {
-        const e = dernier.fiabilite.total.etat;
+        const e = dernier.fiabiliteDetaillee.total.etat;
         vus.exact += e === 'exact' ? 1 : 0;
         vus.auPlus += e === 'au-plus' ? 1 : 0;
         vus.auMoins += e === 'au-moins' ? 1 : 0;
         vus.partiel += e === 'partiel' ? 1 : 0;
-        vus.certainPeriode += dernier.fiabilite.propre.niveau === 'certain' ? 1 : 0;
-        vus.certainTotal += dernier.fiabilite.total.niveau === 'certain' ? 1 : 0;
+        vus.certainPeriode += dernier.fiabiliteDetaillee.propre.niveau === 'certain' ? 1 : 0;
+        vus.certainTotal += dernier.fiabiliteDetaillee.total.niveau === 'certain' ? 1 : 0;
         vus.plusieursMois += cas.mois > 1 ? 1 : 0;
       }
     }
@@ -96,7 +96,7 @@ describe('G9 — P-7 : la chaîne des trois montants est exacte au centime (calc
 // ───────────────────────────── P-8 : l'option désactivée ne change RIEN ; entrées intactes ; calcul répétable ─────────────────────────────
 
 describe('G9 — P-8 : sans l\'option, rien de ce que le moteur donnait ne change ; les entrées ne sont jamais écrites ; le calcul est répétable', () => {
-  it(`${Math.max(200, Math.floor(NOMBRE / 4))} situations : résultat identique au calcul sans ce lot (hors le seul champ « fiabilite »)`, () => {
+  it(`${Math.max(200, Math.floor(NOMBRE / 4))} situations : résultat identique au calcul sans ce lot (hors le seul champ « fiabiliteDetaillee »)`, () => {
     const h = melangeur(20271217);
     const n = Math.max(200, Math.floor(NOMBRE / 4));
     const problemes: string[] = [];

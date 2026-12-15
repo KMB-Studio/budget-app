@@ -128,6 +128,13 @@ export type OrdreDesDeclarations = 'identifiant' | 'enregistrement';
 
 export interface OptionsReport {
   ordreDesDeclarations?: OrdreDesDeclarations;
+  /**
+   * Lot 2C-2, R-C2 cas 1 (option `niveauCertain` de la fiabilité, désactivée par défaut) : les débuts des périodes CERTAINES (ses propres faits : tout
+   * confirmé, listes complètes, dépenses à jour). La part née d'une telle période est « sûre » (au plus ce que son reste libre porte en propre : jamais
+   * de l'argent déplacé non confirmé d'une autre période) ; sans cette option, ou pour une autre période, elle reste « non confirmée ». Ne change
+   * jamais un montant, seulement la RÉPARTITION principal / non confirmé. Un début de période inconnu est refusé (jamais décalé).
+   */
+  periodesCertaines?: readonly DateCivile[];
 }
 
 export interface HistoriqueDeclaration {

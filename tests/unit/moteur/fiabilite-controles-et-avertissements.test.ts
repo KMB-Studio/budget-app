@@ -9,7 +9,7 @@ import { avecRecus, calculerF, confirmer, depense, faitsJeuDeDepart, jeuSimple, 
 //   K3  deux lignes pour la même échéance : un statut en double est REFUSÉ, un versement en double est IGNORÉ avec une anomalie (jamais compté deux fois) ;
 //   K5  un montant « reçu » ou « payé » daté dans le futur : reste l'AVERTISSEMENT A5 (décision D-C27 = A, R19.8 annotée), jamais « à vérifier » ;
 //   K6  un montant négatif : REFUSÉ à la saisie par le moteur (voir fiabilite-bornes.test.ts, condition d) ;
-//   A5  étendu à une DÉPENSE datée après la date du calcul (nouvel avertissement, champ `fiabilite.avertissements`, aucun résultat existant ne change) ;
+//   A5  étendu à une DÉPENSE datée après la date du calcul (nouvel avertissement, champ `fiabiliteDetaillee.avertissements`, aucun résultat existant ne change) ;
 //   A8  « à jour » déclaré alors qu'aucune dépense n'est saisie dans la couverture : une seule fois, la confirmation est CONSERVÉE.
 // Une période « à vérifier » est « insuffisante » : elle n'est jamais présentée comme fiable (R19.8).
 
@@ -52,18 +52,18 @@ describe('G8 — un contrôle qui rend la période « à vérifier » la rend «
     const p = mois(calculerF(f, b, {}, 1, { aujourdhui: mi, niveauCertain: true }), 1);
     expect(p.incoherences.map((k) => k.code)).toContain(code);
     expect(p.aVerifier).toBe(true);
-    expect(p.fiabilite.conditionsCertain.aucuneIncoherence).toBe(false);
-    expect(p.fiabilite.propre).toMatchObject({ etat: 'partiel', valeur: null, niveau: 'insuffisant' });
-    expect(p.fiabilite.propre.raisons).toContain('a-verifier');
-    expect(p.fiabilite.trois.termes.juste).toBeTypeOf('boolean');
-    expect(p.fiabilite.trois.resteLibre.niveau).toBe('insuffisant');
+    expect(p.fiabiliteDetaillee.conditionsCertain.aucuneIncoherence).toBe(false);
+    expect(p.fiabiliteDetaillee.propre).toMatchObject({ etat: 'partiel', valeur: null, niveau: 'insuffisant' });
+    expect(p.fiabiliteDetaillee.propre.raisons).toContain('a-verifier');
+    expect(p.fiabiliteDetaillee.trois.termes.juste).toBeTypeOf('boolean');
+    expect(p.fiabiliteDetaillee.trois.resteLibre.niveau).toBe('insuffisant');
   });
 
   it('une période « à vérifier » ne donne JAMAIS d\'argent restant « certain » ni de reste libre : null, pas zéro', () => {
     const { f, b } = cas[0]!;
     const p = mois(calculerF(f, { ...b, confirmations: [confirmer(1, mi, '2027-01-15T22:00:00Z')] }, {}, 1, { aujourdhui: mi, niveauCertain: true }), 1);
-    expect(p.fiabilite.trois.argentRestant?.niveau).not.toBe('certain');
-    expect(p.fiabilite.trois.resteLibre.valeur).toBeNull();
+    expect(p.fiabiliteDetaillee.trois.argentRestant?.niveau).not.toBe('certain');
+    expect(p.fiabiliteDetaillee.trois.resteLibre.valeur).toBeNull();
     expect(p.resteLibre).toBeNull();
   });
 });
@@ -109,7 +109,7 @@ describe('G8 — A5 étendu à une DÉPENSE datée après la date du calcul (nou
   it.each([false, true])('une dépense du 20 janvier, calcul du 15 (option niveauCertain = %s) → un avertissement A5 pour cette dépense, période jamais « à vérifier »', (niveauCertain) => {
     const { f, b } = avecDepenseFuture('2027-01-20');
     const p = mois(calculerF(f, b, {}, 1, { aujourdhui: mi, niveauCertain }), 1);
-    const a5 = p.fiabilite.avertissements.filter((a) => a.code === 'A5');
+    const a5 = p.fiabiliteDetaillee.avertissements.filter((a) => a.code === 'A5');
     expect(a5).toHaveLength(1);
     expect(a5[0]?.donnees).toMatchObject({ reference: 'plein', dateReelle: '2027-01-20', nature: 'depense' });
     expect(p.aVerifier).toBe(false);
@@ -118,13 +118,13 @@ describe('G8 — A5 étendu à une DÉPENSE datée après la date du calcul (nou
   it('une dépense du jour même (le 15) n\'est PAS future : aucun avertissement', () => {
     const { f, b } = avecDepenseFuture('2027-01-15');
     const p = mois(calculerF(f, b, {}, 1, { aujourdhui: mi }), 1);
-    expect(p.fiabilite.avertissements.filter((a) => a.code === 'A5')).toEqual([]);
+    expect(p.fiabiliteDetaillee.avertissements.filter((a) => a.code === 'A5')).toEqual([]);
   });
 
   it('SANS date de calcul, aucun avertissement de ce genre (rien à comparer, jamais inventé)', () => {
     const { f, b } = avecDepenseFuture('2027-01-20');
     const p = mois(calculerF(f, b, {}, 1, { aujourdhui: null }), 1);
-    expect(p.fiabilite.avertissements).toEqual([]);
+    expect(p.fiabiliteDetaillee.avertissements).toEqual([]);
   });
 
   it('le reste libre ne dépend pas de la date du calcul (comportement du temps 2A conservé) : l\'avertissement ne change aucun montant', () => {
@@ -132,14 +132,14 @@ describe('G8 — A5 étendu à une DÉPENSE datée après la date du calcul (nou
     const avec = mois(calculerF(f, b, {}, 1, { aujourdhui: mi }), 1);
     const sans = mois(calculerF(f, b, {}, 1, { aujourdhui: '2027-01-31' }), 1);
     expect(avec.resteLibre).toBe(sans.resteLibre);
-    expect(sans.fiabilite.avertissements.filter((a) => a.code === 'A5')).toEqual([]);
+    expect(sans.fiabiliteDetaillee.avertissements.filter((a) => a.code === 'A5')).toEqual([]);
   });
 
   it('chaque dépense future a SON avertissement (jamais un seul pour deux)', () => {
     const { f, b } = jeuSimple();
     const deux = { ...b, depenses: [depense('d20', '2027-01-20', E('10,00'), 'courses'), depense('d22', '2027-01-22', E('10,00'), 'courses')] };
     const p = mois(calculerF(f, deux, {}, 1, { aujourdhui: mi }), 1);
-    expect(p.fiabilite.avertissements.filter((a) => a.code === 'A5').map((a) => a.donnees['reference']).sort()).toEqual(['d20', 'd22']);
+    expect(p.fiabiliteDetaillee.avertissements.filter((a) => a.code === 'A5').map((a) => a.donnees['reference']).sort()).toEqual(['d20', 'd22']);
   });
 });
 
@@ -147,43 +147,43 @@ describe('G8 — A8 : « à jour » déclaré alors qu\'aucune dépense n\'est s
   it('aucune dépense dans la couverture → UN avertissement A8 (« est-ce bien le cas ? ») ; la confirmation est CONSERVÉE et reste « à jour »', () => {
     const { f, b } = jeuSimple();
     const p = mois(calculerF(f, { ...b, confirmations: [confirmer(1)] }, {}, 1, { aujourdhui: '2027-01-31' }), 1);
-    expect(p.fiabilite.avertissements.filter((a) => a.code === 'A8')).toHaveLength(1);
+    expect(p.fiabiliteDetaillee.avertissements.filter((a) => a.code === 'A8')).toHaveLength(1);
     expect(p.budgets.confirmeJusquau).toBe('2027-01-31');
-    expect(p.fiabilite.depensesAJour).toBe(true);
+    expect(p.fiabiliteDetaillee.depensesAJour).toBe(true);
   });
 
   it('au moins une dépense dans la couverture → aucun A8', () => {
     const { f, b } = jeuSimple();
     const d = depense('courses-1', '2027-01-08', E('50,00'), 'courses', { modifieeLe: '2027-01-08T10:00:00Z' });
     const p = mois(calculerF(f, { ...b, depenses: [d], confirmations: [confirmer(1)] }, {}, 1, { aujourdhui: '2027-01-31' }), 1);
-    expect(p.fiabilite.avertissements.filter((a) => a.code === 'A8')).toEqual([]);
+    expect(p.fiabiliteDetaillee.avertissements.filter((a) => a.code === 'A8')).toEqual([]);
   });
 
   it('une dépense datée APRÈS la couverture ne compte pas : « jusqu\'au 10 » sans dépense avant le 10 → A8', () => {
     const { f, b } = jeuSimple();
     const apres = depense('plus-tard', '2027-01-12', E('20,00'), 'courses', { modifieeLe: '2027-01-12T10:00:00Z' });
     const p = mois(calculerF(f, { ...b, depenses: [apres], confirmations: [confirmer(1, '2027-01-10', '2027-01-10T22:00:00Z')] }, {}, 1, { aujourdhui: '2027-01-10' }), 1);
-    expect(p.fiabilite.avertissements.filter((a) => a.code === 'A8')).toHaveLength(1);
+    expect(p.fiabiliteDetaillee.avertissements.filter((a) => a.code === 'A8')).toHaveLength(1);
   });
 
   it('UNE SEULE FOIS par période, même avec deux confirmations successives sans dépense', () => {
     const { f, b } = jeuSimple();
     const deux = [confirmer(1, '2027-01-10', '2027-01-10T22:00:00Z', 'c1'), confirmer(1, '2027-01-31', '2027-01-31T22:00:00Z', 'c2')];
     const p = mois(calculerF(f, { ...b, confirmations: deux }, {}, 1, { aujourdhui: '2027-01-31' }), 1);
-    expect(p.fiabilite.avertissements.filter((a) => a.code === 'A8')).toHaveLength(1);
+    expect(p.fiabiliteDetaillee.avertissements.filter((a) => a.code === 'A8')).toHaveLength(1);
   });
 
   it('sans aucune confirmation : pas d\'A8 (le moteur n\'invente pas une déclaration que l\'utilisateur n\'a pas faite)', () => {
     const { f, b } = jeuSimple();
     const p = mois(calculerF(f, b, {}, 1, { aujourdhui: '2027-01-31' }), 1);
-    expect(p.fiabilite.avertissements.filter((a) => a.code === 'A8')).toEqual([]);
+    expect(p.fiabiliteDetaillee.avertissements.filter((a) => a.code === 'A8')).toEqual([]);
   });
 
   it('A8 ne change aucun niveau ni aucun montant : c\'est une question posée, jamais un refus (l\'utilisateur reste libre)', () => {
     const { f, b } = jeuSimple();
     const avecA8 = mois(calculerF(f, { ...b, confirmations: [confirmer(1)] }, {}, 1, { aujourdhui: '2027-01-31', niveauCertain: true }), 1);
     expect(avecA8.resteLibre).toBe(E('322,32'));
-    expect(avecA8.fiabilite.depensesAJour).toBe(true);
+    expect(avecA8.fiabiliteDetaillee.depensesAJour).toBe(true);
   });
 });
 
@@ -200,7 +200,7 @@ describe('G8 — méta-test : aucun code de contrôle inattendu dans les résult
     for (const resultat of situations) {
       for (const p of resultat.periodes) {
         p.incoherences.forEach((k) => vus.add(k.code));
-        [...p.avertissements, ...p.fiabilite.avertissements].forEach((a) => vus.add(a.code));
+        [...p.avertissements, ...p.fiabiliteDetaillee.avertissements].forEach((a) => vus.add(a.code));
       }
     }
     expect([...vus].filter((c) => !connus.has(c))).toEqual([]);
