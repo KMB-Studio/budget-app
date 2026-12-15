@@ -17,37 +17,31 @@ import { tirerFaitsReport, tirerMonde } from './aides-report-tirages';
 const NOMBRE = Number(process.env['KOMBIEN_CAS_ALEATOIRES'] ?? '20000');
 const DELAI = Math.max(300_000, NOMBRE * 40);
 
-/** Un rapport sans les champs que R-C2 cas 1 peut déplacer entre « principal » et « non confirmé ». */
+/** Un rapport sans les champs que R-C2 cas 1 peut déplacer entre « principal » et « non confirmé » (et les deux explications qui en sont calculées). */
 const sansRepartition = (b: BilanPeriodeReport): unknown => {
-  const { principal: _principal, nonConfirme: _nonConfirme, entrant: _entrant, sortant: _sortant, ...reste } = b.report;
+  const { principal: _principal, nonConfirme: _nonConfirme, entrant: _entrant, sortant: _sortant, coupleSiConfirme: _couple, deplacementsNonCouverts: _non, ...reste } = b.report;
   return JSON.parse(JSON.stringify(reste));
 };
 
-/** Pour chaque origine : ce qui est sûr, ce qui est non confirmé, et le reste (déficit, à vérifier) à l'identique. */
-function parOrigine(parts: readonly PartReport[]): Map<string, { sur: number; nonConfirme: number; autres: string[] }> {
-  const m = new Map<string, { sur: number; nonConfirme: number; autres: string[] }>();
-  for (const p of parts) {
-    const e = m.get(p.origine) ?? { sur: 0, nonConfirme: 0, autres: [] };
-    if (p.statut === 'sur') {
-      e.sur += p.montant;
-    } else if (p.statut === 'non-confirme') {
-      e.nonConfirme += p.montant;
-    } else {
-      e.autres.push(`${p.statut}|${p.montant}`);
-    }
-    m.set(p.origine, e);
-  }
-  return m;
-}
+const somme = (valeurs: readonly number[]): number => valeurs.reduce((t, x) => t + x, 0);
+const deficits = (parts: readonly PartReport[]): number => somme(parts.filter((p) => p.statut === 'deficit').map((p) => p.montant));
+const aVerifierParts = (parts: readonly PartReport[]): string[] => parts.filter((p) => p.statut === 'a-verifier').map((p) => `${p.origine}|${p.montant}`).sort();
 
-/** Compare deux résultats : renvoie les problèmes et le nombre de parts rendues « sûres » par R-C2 cas 1. */
+/**
+ * Compare deux résultats : renvoie les problèmes et le nombre de périodes où R-C2 cas 1 a rendu de l'argent « sûr ».
+ * Une part sûre peut absorber un déficit plus tard (le sûr l'absorbe d'abord, R10) : on compare donc des SOMMES, jamais part par part.
+ *   - tout ce qui n'est pas la répartition (temps 2A, 2B, total, propre, somme à vérifier, écarts, ajustements, historique, continuité) est identique ;
+ *   - le non confirmé ne peut que BAISSER (jamais monter), du montant que les périodes certaines AVANT elle ont produit au plus ;
+ *   - le principal monte du même montant : l'argent ne naît ni ne disparaît entre les deux ;
+ *   - les déficits ne s'aggravent jamais (un déficit peut être absorbé par du sûr, jamais masqué : le total ne bouge pas) ;
+ *   - les sommes à vérifier sont identiques ; sans période certaine avant elle, la période est strictement identique.
+ */
 function comparer(sans: ReturnType<typeof calculerBilansAvecReport>, avec: ReturnType<typeof calculerF>): { problemes: string[]; rendues: number } {
   const problemes: string[] = [];
   let rendues = 0;
   if (sans.periodes.length !== avec.periodes.length) {
     return { problemes: ['nombre de périodes différent'], rendues };
   }
-  const certaines = new Set(avec.periodes.filter((p) => p.fiabilite.propre.niveau === 'certain').map((p) => p.periode.debut));
   sans.periodes.forEach((a, i) => {
     const b = avec.periodes[i]!;
     const nom = a.periode.debut;
@@ -59,37 +53,27 @@ function comparer(sans: ReturnType<typeof calculerBilansAvecReport>, avec: Retur
     if (!isDeepStrictEqual(sansRepartition(a as BilanPeriodeReport), sansRepartition(b as BilanPeriodeReport))) {
       problemes.push(`${nom} : un champ du report autre que la répartition a changé`);
     }
-    if (a.report.total !== b.report.total || a.report.aVerifier !== b.report.aVerifier || a.report.propre !== b.report.propre) {
-      problemes.push(`${nom} : total, somme à vérifier ou montant propre différent`);
+    if (!isDeepStrictEqual(aVerifierParts(a.report.sortant), aVerifierParts(b.report.sortant)) || !isDeepStrictEqual(aVerifierParts(a.report.entrant), aVerifierParts(b.report.entrant))) {
+      problemes.push(`${nom} : une somme à vérifier a changé`);
     }
-    for (const sens of ['entrant', 'sortant'] as const) {
-      const pa = parOrigine(a.report[sens]);
-      const pb = parOrigine(b.report[sens]);
-      for (const origine of new Set([...pa.keys(), ...pb.keys()])) {
-        const x = pa.get(origine) ?? { sur: 0, nonConfirme: 0, autres: [] };
-        const y = pb.get(origine) ?? { sur: 0, nonConfirme: 0, autres: [] };
-        if (x.sur + x.nonConfirme !== y.sur + y.nonConfirme || x.autres.join(',') !== y.autres.join(',')) {
-          problemes.push(`${nom} (${sens}, origine ${origine}) : la somme sûr + non confirmé ou les autres parts ont changé`);
-        } else if (x.sur !== y.sur) {
-          const gain = y.sur - x.sur;
-          const propreDeLOrigine = avec.periodes.find((p) => p.periode.debut === origine)?.report.propre ?? 0;
-          if (!certaines.has(origine)) {
-            problemes.push(`${nom} (${sens}, origine ${origine}) : une part est devenue sûre alors que sa période n'est pas certaine`);
-          } else if (gain < 0 || gain > Math.max(propreDeLOrigine, 0)) {
-            problemes.push(`${nom} (${sens}, origine ${origine}) : gain de sûreté ${gain} hors de [0 ; ${propreDeLOrigine}]`);
-          } else {
-            rendues += sens === 'sortant' ? 1 : 0;
-          }
-        }
-      }
+    if (deficits(b.report.sortant) < deficits(a.report.sortant)) {
+      problemes.push(`${nom} : un déficit s'est aggravé`);
     }
-    if (b.report.principal !== null && a.report.principal !== null) {
-      if (b.report.principal < a.report.principal || b.report.nonConfirme! > a.report.nonConfirme!) {
-        problemes.push(`${nom} : le principal a baissé ou le non confirmé a augmenté`);
+    const certainesAvant = avec.periodes.slice(0, i).filter((p) => p.fiabilite.propre.niveau === 'certain');
+    const certainesJusqueLa = avec.periodes.slice(0, i + 1).filter((p) => p.fiabilite.propre.niveau === 'certain');
+    if (certainesJusqueLa.length === 0 && !isDeepStrictEqual(JSON.parse(JSON.stringify(a.report)), JSON.parse(JSON.stringify(b.report)))) {
+      problemes.push(`${nom} : aucune période n'est certaine jusqu'ici, le report devrait être strictement identique`);
+    }
+    if (a.report.principal !== null && b.report.principal !== null && a.report.nonConfirme !== null && b.report.nonConfirme !== null) {
+      const gain = a.report.nonConfirme - b.report.nonConfirme;
+      const possible = somme(certainesAvant.map((p) => Math.max(p.report.propre ?? 0, 0)));
+      if (gain < 0 || gain > possible) {
+        problemes.push(`${nom} : le non confirmé a varié de ${gain}, hors de [0 ; ${possible}] (ce que les périodes certaines précédentes ont produit)`);
       }
-      if (b.report.principal + b.report.nonConfirme! !== a.report.principal + a.report.nonConfirme!) {
+      if (b.report.principal - a.report.principal !== gain) {
         problemes.push(`${nom} : de l'argent a été créé ou perdu entre le principal et le non confirmé`);
       }
+      rendues += gain > 0 ? 1 : 0;
     }
   });
   return { problemes, rendues };
