@@ -55,13 +55,14 @@ Mesure « avant » (12-15 décembre, moteur du lot 2C-1) : SIM-4 **265,2 ms** ; 
 ## 5. Vérifications
 
 - `npm run verifier` : contrôle des données (241 fichiers), types, **1 301 / 1 301 tests**.
-- **Un million de cas** (propriétés, rejeu avec niveau activé, défauts volontaires) : voir la section 6 (résultat ajouté avant l'ouverture de la PR).
-- `npm run build` : voir la section 6.
+- **Un million de cas** (`KOMBIEN_CAS_ALEATOIRES=1000000`, propriétés, rejeu avec niveau activé, défauts volontaires : 3 fichiers) : **40 tests sur 40 réussis en 2 235 s** (15 décembre 2026), aucun cas en échec.
+- `npm run build` : **OK**.
 - **Aucune dépendance, aucun script, aucun workflow, aucune sauvegarde, aucune protection modifiés** (`git diff --stat 6f053bc..` : `src/engine/` et `tests/unit/moteur/` seulement, plus ces documents).
 
 ## 6. Résultats finaux
 
-*(complétés avant l'ouverture de la PR)*
+- 1 301 tests (1 106 existants **intacts** + 195), un million de cas **40 / 40**, défauts volontaires **22 / 22**, build OK, aucun recul de performance, **aucune régression**.
+- **Reste au propriétaire** : relire la pull request (les points de la section 3, surtout le point 1), la fusionner s'il est d'accord, et décider s'il veut une nouvelle mesure sur téléphone. **Aucun autre lot n'est autorisé.**
 
 ## 7. Limites et réserves (aucune levée)
 
