@@ -306,7 +306,7 @@ describe('G7 — D-C29 = A : un fait déjà saisi mais DATÉ PLUS TARD est « pr
     expect(tard.termes.dejaSaisiDatePlusTard).toBe(0);
   });
 
-  it('un fait daté plus tard n\'est JAMAIS un argument pour « certain » ni pour une borne : l\'argent restant n\'est pas « certain » parce qu\'un fait prévu est saisi', () => {
+  it('un fait daté plus tard n\'est JAMAIS un argument pour « certain » : il n\'entre pas dans l\'argent restant (qui reste « certain » s\'il l\'est sans lui), et le reste prévisionnel qui le contient reste « probable »', () => {
     const { f, b } = cp13();
     const futur = depense('plein', '2027-01-20', E('30,00'), 'courses');
     const p = mois(calculerF(f, { ...b, depenses: [...(b.depenses ?? []), futur], confirmations: CONFIRME_AU_15 }, {}, 1, { ...AU_15, niveauCertain: true }), 1);

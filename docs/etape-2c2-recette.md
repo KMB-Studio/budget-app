@@ -10,7 +10,9 @@ Un module **additif** `src/engine/fiabilite.ts` : `calculerBilansAvecFiabilite` 
 
 | Code | Sujet | Couvert |
 |---|---|---|
-| K3, K5, K6 | Chaîne non fermée, montants estimés avec un manque, période à vérifier | Oui (raisons `chaine-non-fermee`, `montant-estime`, `a-verifier` ; calcul partiel sans valeur) |
+| K3 | Deux lignes pour la même échéance | Déjà couvert autrement, inventaire figé par des tests (G8) : un statut en double est **refusé**, un versement en double est **ignoré avec une anomalie** (jamais compté deux fois) |
+| K5 | Un montant « reçu » ou « payé » daté dans le futur | Déjà couvert, inventaire figé par un test (G8) : **avertissement A5, jamais « à vérifier »** (D-C27 = A) |
+| K6 | Un montant négatif | Déjà couvert, inventaire figé par un test (G8) : **refusé à la saisie** (jamais un manque négatif) |
 | A5 | Fait daté après la date du calcul | Oui, **étendu aux dépenses** |
 | A8 | « À jour » sans aucune dépense | Oui, une fois par période |
 | K7, A7 | — | **2C-4** (pas ici) |
@@ -70,3 +72,13 @@ Mesure « avant » (12-15 décembre, moteur du lot 2C-1) : SIM-4 **265,2 ms** ; 
 - **« Certain » ≠ « exact »** : les vigilances 1, 4, 5 et 6 sont invisibles au moteur. Une période « certaine » reste **l'état d'après les saisies**, pas le solde bancaire.
 - Limite mémoire provisoire, seuils de fluidité, rang des déclarations à l'étape 3, R24 et L8 au lot 2C-6 : **inchangés**.
 - **Lot 2C-3 non autorisé. Raccordement non autorisé.**
+
+## 7 bis. Réserves à connaître avant toute reprise (15 décembre 2026, demandées par le propriétaire)
+
+1. **Excédent d'un « ne pas reporter » : réexamen OBLIGATOIRE au lot 2C-6.** Avec l'option `niveauCertain`, une part sûre absorbe d'abord un déficit (R10.3) ; l'excédent d'un « ne pas reporter » devient « à vérifier » (exemple : 44,64 €, `docs/etape-2c2-recette.md`, section 3, point 1). Comportement prudent **validé dans son principe** : **ne pas le modifier avant ce réexamen**. Le total ne change jamais, aucun déficit n'est masqué.
+2. **Ces sommes « à vérifier »** gardent leur **période d'origine** (celle du geste : le mois 2 dans l'exemple, vérifié par un test) et leur statut ; `ecartNonResolu` reste **vrai** tant qu'elles ne sont pas confirmées explicitement (F-5, F-6). **Le moteur ne produit encore aucune suggestion d'épargne** : le lot qui en produira (R24) **doit** exclure toute part « à vérifier » et lire `ecartNonResolu`.
+3. **Bornes (R19.5).** « Au plus » : (a) tous les manques vers le bas, (b) revenus complets, (c) aucun montant estimé, (d) aucun manque négatif ; elle **ne dépend pas** des dépenses à jour (une dépense oubliée ne peut que baisser le résultat). « Au moins » : les mêmes conditions en sens inverse (charges, épargne prévue et budgets complets) **plus (e) dépenses à jour**, ou période non commencée. La valeur d'une borne est calculée avec les manques comptés pour zéro **dans ce calcul seulement** : jamais un montant, jamais « disponible ». Un calcul partiel n'a **aucune** valeur (`null`).
+4. **Le passage d'une date ne confirme rien.** Une échéance sans versement saisi reste « attendue ». Une confirmation de dépenses ne se prolonge jamais d'elle-même. « Certain » exige toujours des dépenses à jour. **Un versement saisi « payé » avec une date future** est « prévu » (avertissement A5) ; **le moteur ACTUEL le compte « réalisé » dès que la date du calcul atteint sa date** (D-C29 = A), parce que l'utilisateur l'a déclaré payé. **Précision du propriétaire (15 décembre 2026, 15 h 28 UTC) : une opération déclarée payée par anticipation devra être confirmée effectivement avant d'être considérée comme réalisée ; le passage de sa date ne suffit pas. NON PROGRAMMÉE à ce jour** : le moteur n'a ni champ ni règle pour cela ; les conséquences ont été présentées au propriétaire, et toute modification du moteur attend son autorisation explicite. **Ne pas la programmer sans cette autorisation.**
+5. **« Certain » ne veut pas dire « exact »** : les points de vigilance 1, 4, 5 et 6 sont invisibles au moteur ; **les six points de vigilance restent obligatoires avant tout raccordement**.
+6. **Deux tests ajoutés après le code** (« un mois certain dont le reste libre porte de l'argent non confirmé garde cette part non confirmée » ; « DIFFICULTÉ SIGNALÉE ») : écart à la méthode, validé dans son principe par le propriétaire le 15 décembre 2026. **Ne jamais changer leurs chiffres sans lui.**
+7. **Option désactivée par défaut** : l'activer avant le raccordement demande une **décision écrite** du propriétaire. **Mesure sur téléphone du lot 2C-2 non refaite** (le temps du moteur n'a pas reculé sur la machine de développement).

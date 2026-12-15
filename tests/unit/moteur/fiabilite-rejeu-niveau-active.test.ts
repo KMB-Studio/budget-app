@@ -222,6 +222,8 @@ describe('G12 — R-C2 cas 1 : une période certaine rend sa part « sûre » (D
     expect(sans).toMatchObject({ principal: -E('277,68'), nonConfirme: E('322,32'), aVerifier: 0, total: E('44,64') });
     // Avec l'option : les 322,32 € sûrs du mois 1 absorbent d'abord 322,32 € du déficit ; le geste couvre les 355,36 € restants ; ses 44,64 € en trop sont « à vérifier ».
     expect(avec).toMatchObject({ principal: 0, nonConfirme: 0, aVerifier: E('44,64'), total: E('44,64'), ecartNonResolu: true });
+    // Origine conservée (demande du propriétaire, 15 décembre 2026) : les 44,64 € « à vérifier » restent rattachés à la période du geste (le mois 2), jamais au mois 1 ni à un autre mois.
+    expect(avec.sortant).toEqual([{ origine: MOIS(2), montant: E('44,64'), statut: 'a-verifier' }]);
   });
 });
 
