@@ -17,6 +17,7 @@
 | `src/engine/index.ts` | Exports additifs |
 | `tests/unit/moteur/fiabilite-*.test.ts` (10 fichiers, 195 tests), `aides-fiabilite.ts`, `aides-fiabilite-tirages.ts` | Les tests, écrits **avant** le code (commit `8aad4b5`, puis `632e1c9`) |
 | `tests/unit/moteur/anticipes-*.test.ts` (3 fichiers, 111 tests neufs avec les aides), `aides-anticipes.ts`, `aides-anticipes-tirages.ts` | **Correction D-C29**, écrits **avant** le code (commit `64c99fe`) ; 1 412 tests au total |
+| `tests/unit/moteur/realite-empreinte.test.ts`, `revision-financiere.test.ts`, `a9-textes-valides.test.ts`, `argent-restant-report.test.ts`, `revision-coherence.test.ts`, `revision-proprietes.test.ts`, `revision-defauts-volontaires.test.ts`, `aides-revision.ts`, `aides-revision-tirages.ts` | **Décisions D-C30 à D-C34** (pull request n°31) : 176 tests neufs, écrits **avant** le code (commit `8ccf85c`) ; 1 588 tests au total |
 
 **Aucun fichier des temps 2A, 2B et 2C-1 n'est modifié**, hors les deux fichiers du report ci-dessus. **Aucun des 1 106 tests existants n'est touché** (aucun chiffre attendu changé) ; `non-regression-references.json` n'est **ni régénéré ni modifié**.
 
@@ -61,6 +62,16 @@ Chaque période garde **exactement** ses champs des temps 2A, 2B et 2C-1 et reç
 - **A8** : dépenses « à jour » alors qu'**aucune dépense** n'est saisie, **une fois par période**.
 - **A9** (correction D-C29, **numéro proposé, à confirmer par le propriétaire**) : un paiement déclaré par anticipation attend sa confirmation ; un par fait, seulement avec une date de calcul ; une question et une invitation, jamais un refus.
 
+## Ajouts des décisions D-C30 à D-C34 (16 décembre 2026, pull request séparée, non fusionnée)
+
+Tout est **additif** (aucun champ existant ne change ; sans marqueur, le résultat est celui d'avant, à deux champs près). **Fiche à lire en premier : `docs/etape-2c2-d-c29-recette.md`, section 12.**
+
+- `ConfirmationPaiement.realite?` (empreinte : nature, sens, extrémités d'un déplacement) et `ConfirmationPaiement.revisionFinanciere?` ; `PaiementAnticipe.revisionFinanciere?` (numéro courant, posé par l'application ; absent = 0). Types `RealiteDuFait`, `NatureDuFait`, `ExtremiteDeRealite` (`types.ts`).
+- Raisons nouvelles `realite-modifiee` et `revision-modifiee` (une confirmation caduque a **exactement** les effets d'une confirmation absente ; seul le texte d'A9 change).
+- `TroisMontants.empreintesAConfirmer?` : liste **parallèle** de `faitsAConfirmer` (mêmes identifiants, même ordre) que le geste de confirmation de l'étape 3 recopie.
+- `TroisMontantsAvecReport.argentRestantFiable` (un `MontantFiable` ou `null` sans date de calcul) et `TroisMontantsAvecReport.aVerifier` : **ne jamais afficher `avecReport.argentRestant` seul** (le nombre est conservé tel quel).
+- Les six textes d'A9 validés (D-C32), avec les variantes par nature à confirmer.
+
 ## Choix de ma part, à confirmer par le propriétaire
 
 Détail et raisons : `docs/etape-2c2-recette.md`, section 3.
@@ -75,13 +86,13 @@ Détail et raisons : `docs/etape-2c2-recette.md`, section 3.
 6. **Deux tests ajoutés après le code** (« un mois certain dont le reste libre porte de l'argent non confirmé garde cette part non confirmée » ; « DIFFICULTÉ SIGNALÉE ») : écart à la méthode, validé dans son principe par le propriétaire le 15 décembre 2026. **Ne jamais changer leurs chiffres sans lui.**
 7. **Option désactivée par défaut** : l'activer avant le raccordement demande une **décision écrite** du propriétaire. **Mesure sur téléphone du lot 2C-2 non refaite** (le temps du moteur n'a pas reculé sur la machine de développement).
 
-8. **Anomalie A-1 de la correction D-C29 (16 décembre 2026, non corrigée, PR séparée prévue)** : une confirmation ne tombe que pour une modification du **montant** ou de la **date** ; un changement de **nature**, de **sens** (déplacement) ou de **rattachement à une échéance d'une autre nature** (versement) la laisse valide alors que la réalité financière change. Détail et chiffres : `docs/etape-2c2-d-c29-recette.md`, section 10.
-9. **Anomalie A-2 (16 décembre 2026, non corrigée, PR séparée prévue)** : `trois.avecReport.argentRestant` n'a **aucune fiabilité propre** (il contient le report, qui compte déjà un fait « à confirmer » ou une échéance passée non saisie comme dépensé). **Ne jamais l'afficher seul ni sous l'étiquette « certain » de l'argent restant.** Même section 10.
-10. **Anomalie A-3 (16 décembre 2026, 11 h 58 UTC, non corrigée, PR séparée prévue)** : un fait modifié puis **remis à ses valeurs initiales** redevient valide avec l'ancienne confirmation (le moteur n'a pas de mémoire) ; correction décidée (D-C34 = A + B, révision financière) mais **non programmée** : `docs/etape-2c2-d-c29-recette.md`, sections 10 et 11.
-11. **Le lot 2C-2 reste ouvert jusqu'à la résolution de A-1, A-2 et A-3** (propriétaire, 16 décembre 2026, 11 h 45 et 11 h 58 UTC). Aucune programmation sans son autorisation.
+8. **Anomalie A-1 de la correction D-C29 (16 décembre 2026) : CORRIGÉE (D-C30, D-C31) dans la pull request n°31, non fusionnée.** Elle était : une confirmation ne tombe que pour une modification du **montant** ou de la **date** ; un changement de **nature**, de **sens** (déplacement) ou de **rattachement à une échéance d'une autre nature** (versement) la laisse valide alors que la réalité financière change. Détail et chiffres : `docs/etape-2c2-d-c29-recette.md`, section 10.
+9. **Anomalie A-2 (16 décembre 2026) : CORRIGÉE (D-C33) dans la pull request n°31, non fusionnée** : lire `avecReport.argentRestantFiable`. Elle était : `trois.avecReport.argentRestant` n'a **aucune fiabilité propre** (il contient le report, qui compte déjà un fait « à confirmer » ou une échéance passée non saisie comme dépensé). **Ne jamais l'afficher seul ni sous l'étiquette « certain » de l'argent restant.** Même section 10.
+10. **Anomalie A-3 (16 décembre 2026, 11 h 58 UTC) : CORRIGÉE (D-C34) dans la pull request n°31, non fusionnée.** Elle était : un fait modifié puis **remis à ses valeurs initiales** redevient valide avec l'ancienne confirmation (le moteur n'a pas de mémoire) ; correction D-C34 = A + B (révision financière) : `docs/etape-2c2-d-c29-recette.md`, sections 10 à 12.
+11. **Le lot 2C-2 reste ouvert jusqu'à la validation de la correction de A-1, A-2 et A-3 par le propriétaire** (16 décembre 2026, 11 h 45, 11 h 58 et 15 h 29 UTC). Aucun autre lot n'est autorisé.
 
 ## Prérequis de l'étape 3 et réserves
 
-**Confirmations de paiements anticipés (décisions du 16 décembre 2026, non programmées)** : l'application devra tenir un compteur `revisionFinanciere` **distinct** du `revision` du stockage, l'incrémenter **seulement** quand la réalité financière d'un fait change (jamais pour un libellé), remettre la confirmation à « aucune » dans le même enregistrement, et recopier montant, date, numéro et empreinte à chaque confirmation (geste distinct par fait). **Le moteur seul ne peut pas détecter une modification passée si l'application ne met pas à jour la révision.** Détail : `docs/etape-2c2-d-c29-recette.md`, section 11.
+**Confirmations de paiements anticipés (décisions du 16 décembre 2026, programmées dans la pull request n°31, obligations complètes : `docs/etape-2c2-d-c29-recette.md`, sections 11.7 et 12.5)** : l'application devra tenir un compteur `revisionFinanciere` **distinct** du `revision` du stockage, l'incrémenter **seulement** quand la réalité financière d'un fait change (jamais pour un libellé), remettre la confirmation à « aucune » dans le même enregistrement, et recopier montant, date, numéro et empreinte à chaque confirmation (geste distinct par fait). **Le moteur seul ne peut pas détecter une modification passée si l'application ne met pas à jour la révision.** Détail : `docs/etape-2c2-d-c29-recette.md`, section 11.
 
 **Rien n'est affiché** : aucun écran. Quand l'application montrera ces montants, elle devra : ne **jamais** écrire « disponible », « en banque » ni « Il vous reste − X » ; ne montrer **aucune borne comme un montant** ; dire qu'un fait daté plus tard est « prévu » ; faire passer chaque écran par la grille en huit points. **Les six points de vigilance obligatoires avant tout raccordement restent en vigueur (aucun n'est levé)**, ainsi que les réserves du lot 2C-1 (limite mémoire provisoire, seuils de fluidité, rang des déclarations à l'étape 3, R24 et L8 au lot 2C-6).
