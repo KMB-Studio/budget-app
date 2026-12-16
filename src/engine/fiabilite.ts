@@ -48,7 +48,7 @@ import {
 } from './fiabilite-types.ts';
 import { ajouterReport } from './report.ts';
 import type { BilanPeriodeReport, FaitsReport, OptionsReport, ReportPeriode } from './report-types.ts';
-import type { Centimes, ExtremiteDeRealite, FaitsMoteur, Ligne, NatureDuFait, NatureRegle, OptionsCalcul, PaiementAnticipe, RealiteDuFait } from './types.ts';
+import type { Centimes, ConfirmationPaiement, ExtremiteDeRealite, FaitsMoteur, Ligne, NatureDuFait, NatureRegle, OptionsCalcul, PaiementAnticipe, RealiteDuFait } from './types.ts';
 
 // ───────────────────────────── Un montant et ses bornes (R19.5, R19.6) ─────────────────────────────
 
@@ -289,12 +289,16 @@ function memeRealite(a: RealiteDuFait, b: RealiteDuFait): boolean {
   return a.nature === b.nature && a.sens === b.sens && memeExtremite(a.de, b.de) && memeExtremite(a.vers, b.vers);
 }
 
-const copieRealite = (r: RealiteDuFait): RealiteDuFait => ({
-  nature: r.nature,
-  sens: r.sens,
-  ...(r.de === undefined ? {} : { de: copieExtremite(r.de) }),
-  ...(r.vers === undefined ? {} : { vers: copieExtremite(r.vers) }),
-});
+function copieRealite(r: RealiteDuFait): RealiteDuFait {
+  const copie: RealiteDuFait = { nature: r.nature, sens: r.sens };
+  if (r.de !== undefined) {
+    copie.de = copieExtremite(r.de);
+  }
+  if (r.vers !== undefined) {
+    copie.vers = copieExtremite(r.vers);
+  }
+  return copie;
+}
 
 /**
  * L'état d'un fait (le seul endroit où il est décidé). Dans cet ordre :
@@ -363,8 +367,8 @@ function lireRealite(valeur: unknown, mauvais: (detail: string) => ErreurMoteur)
     throw mauvais('l\'empreinte de la réalité doit être un objet (nature, sens)');
   }
   const r = valeur as Record<string, unknown>;
-  const nature = NATURES_DU_FAIT.find((n) => n === r['nature']);
-  if (nature === undefined) {
+  const nature = r['nature'] as NatureDuFait;
+  if (!NATURES_DU_FAIT.includes(nature)) {
     throw mauvais('la nature de l\'empreinte est inconnue');
   }
   if (r['sens'] !== 'entree' && r['sens'] !== 'sortie') {
@@ -398,10 +402,13 @@ function lirePaiementAnticipe(valeur: unknown, contexte: string): PaiementAntici
   }
   const marqueur = valeur as Record<string, unknown>;
   const revisionDuFait = lireRevision(marqueur['revisionFinanciere'], 'le numéro de révision financière du fait', mauvais);
-  const numeroDuFait = revisionDuFait === undefined ? {} : { revisionFinanciere: revisionDuFait };
+  const sortie: PaiementAnticipe = { confirmation: null };
+  if (revisionDuFait !== undefined) {
+    sortie.revisionFinanciere = revisionDuFait;
+  }
   const confirmation = marqueur['confirmation'];
   if (confirmation === null) {
-    return { ...numeroDuFait, confirmation: null };
+    return sortie;
   }
   if (confirmation === undefined || typeof confirmation !== 'object' || Array.isArray(confirmation)) {
     throw mauvais('la « confirmation » doit être nulle (pas encore confirmé) ou un objet');
@@ -419,16 +426,15 @@ function lirePaiementAnticipe(valeur: unknown, contexte: string): PaiementAntici
   }
   const realite = c['realite'] === undefined ? undefined : lireRealite(c['realite'], mauvais);
   const revisionConfirmee = lireRevision(c['revisionFinanciere'], 'le numéro de révision financière de la confirmation', mauvais);
-  return {
-    ...numeroDuFait,
-    confirmation: {
-      faiteLe: c['faiteLe'],
-      montant: c['montant'] as number,
-      dateDuFait: c['dateDuFait'],
-      ...(realite === undefined ? {} : { realite }),
-      ...(revisionConfirmee === undefined ? {} : { revisionFinanciere: revisionConfirmee }),
-    },
-  };
+  const confirmee: ConfirmationPaiement = { faiteLe: c['faiteLe'], montant: c['montant'] as number, dateDuFait: c['dateDuFait'] };
+  if (realite !== undefined) {
+    confirmee.realite = realite;
+  }
+  if (revisionConfirmee !== undefined) {
+    confirmee.revisionFinanciere = revisionConfirmee;
+  }
+  sortie.confirmation = confirmee;
+  return sortie;
 }
 
 // ───────────────────────────── Les trois montants (R18, D-C26, D-C29) ─────────────────────────────
@@ -596,19 +602,16 @@ function fluxDeLaPeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | un
     if (etat === 'realise') {
       resultat.realise += signe * montant;
     } else {
+      const flux: Flux = { id, nature, signe, date, montant, etat, realite };
       const numero = anticipe?.marqueur.revisionFinanciere;
+      if (numero !== undefined) {
+        flux.revisionFinanciere = numero;
+      }
       const confirmeLe = anticipe?.marqueur.confirmation?.faiteLe;
-      resultat.autres.push({
-        id,
-        nature,
-        signe,
-        date,
-        montant,
-        etat,
-        realite,
-        ...(numero === undefined ? {} : { revisionFinanciere: numero }),
-        ...(confirmeLe === undefined ? {} : { confirmeLe }),
-      });
+      if (confirmeLe !== undefined) {
+        flux.confirmeLe = confirmeLe;
+      }
+      resultat.autres.push(flux);
     }
   };
   for (const ligne of bilan.lignes) {
@@ -637,7 +640,9 @@ function fluxDeLaPeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | un
     const apport = d.de.genre === 'epargne' && d.vers.genre !== 'epargne';
     const versement = d.de.genre === 'budget' && d.vers.genre === 'epargne';
     if (apport || versement) {
-      ajouter(d.id, 'deplacement', apport ? 1 : -1, d.date, d.montant, faits.deplacements.get(d.id), realiteDeDeplacement(d.de, d.vers, apport ? 'entree' : 'sortie'));
+      const anticipe = faits.deplacements.get(d.id);
+      // La réalité n'est construite que pour un fait marqué (les autres n'en ont jamais besoin : « réalisé » ou « prévu »).
+      ajouter(d.id, 'deplacement', apport ? 1 : -1, d.date, d.montant, anticipe, anticipe === undefined ? REALITE_DEPENSE : realiteDeDeplacement(d.de, d.vers, apport ? 'entree' : 'sortie'));
     }
   }
   return resultat;
@@ -825,10 +830,11 @@ function calculerTrois(bilan: BilanPeriodeReport, base: BasePeriode, contexte: C
       } else if (estAConfirmer(f.etat)) {
         // Déclaré payé par anticipation, sans confirmation effective : jamais réalisé, jamais ignoré (il reste dans le reste prévisionnel et le reste libre).
         aConfirmerNet += net;
-        aConfirmer.push({
-          fait: { id: f.id, nature: f.nature, date: f.date, montant: f.montant, raison: f.etat },
-          empreinte: { id: f.id, realite: copieRealite(f.realite), ...(f.revisionFinanciere === undefined ? {} : { revisionFinanciere: f.revisionFinanciere }) },
-        });
+        const empreinte: EmpreinteAConfirmer = { id: f.id, realite: copieRealite(f.realite) };
+        if (f.revisionFinanciere !== undefined) {
+          empreinte.revisionFinanciere = f.revisionFinanciere;
+        }
+        aConfirmer.push({ fait: { id: f.id, nature: f.nature, date: f.date, montant: f.montant, raison: f.etat }, empreinte });
         confirmerBas = confirmerBas || f.signe < 0;
         confirmerHaut = confirmerHaut || f.signe > 0;
       }

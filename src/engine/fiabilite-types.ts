@@ -191,7 +191,10 @@ export interface TroisMontantsAvecReport {
    * « certain » dès qu'une période précède ; une somme « à vérifier » dans le report entrant → calcul partiel, raison « a-verifier ». `null` sans date de calcul.
    */
   argentRestantFiable: MontantFiable | null;
-  /** P-4 : la somme « à vérifier » du report entrant, montrée À CÔTÉ (jamais absorbée dans un chiffre, jamais « disponible », jamais utilisée pour une suggestion d'épargne). */
+  /**
+   * P-4 : la somme « à vérifier » que porte le report de cette période (celle qui vient des périodes précédentes comprise), montrée À CÔTÉ : jamais absorbée dans un chiffre,
+   * jamais « disponible », jamais utilisée pour une suggestion d'épargne. Quand elle n'est pas nulle, `argentRestantFiable` est un calcul partiel (raison « a-verifier »).
+   */
   aVerifier: Centimes;
   restePrevisionnel: Centimes | null;
   /** Le total du report du mois (le reste libre « avec report »). */
