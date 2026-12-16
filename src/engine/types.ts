@@ -94,6 +94,29 @@ export interface StatutEcheance {
 }
 
 /**
+ * CORRECTION D-C29 (propriétaire, 15 et 16 décembre 2026) : « une opération déclarée payée par anticipation doit être CONFIRMÉE effectivement avant d'être
+ * considérée comme réalisée ; le passage de sa date ne suffit pas ». Le moteur n'a ni horloge ni date de saisie : il ne peut pas savoir qu'un paiement est
+ * « anticipé ». C'est donc un FAIT que l'application pose (le champ facultatif `paiementAnticipe` d'un versement, d'une rentrée, d'une dépense, d'un déplacement ou d'un
+ * remboursement). Sans ce champ, rien ne change (anciennes données conservées : elles ne peuvent pas être marquées après coup, le moteur ne devine jamais).
+ */
+export interface ConfirmationPaiement {
+  /**
+   * Le jour (calendrier local, AAAA-MM-JJ) où l'utilisateur a CONFIRMÉ que le paiement a bien eu lieu. Le jour du paiement est autorisé, JAMAIS avant ; une
+   * confirmation datée après la date du calcul n'est pas encore effective à cette date.
+   */
+  faiteLe: DateCivile;
+  /** Le montant du fait au moment de la confirmation (instantané) : s'il change ensuite, la confirmation tombe et le fait est réexaminé. */
+  montant: Centimes;
+  /** La date du fait au moment de la confirmation (instantané) : si elle change ensuite, la confirmation tombe et le fait est réexaminé. */
+  dateDuFait: DateCivile;
+}
+
+/** Un fait déclaré payé (ou reçu) par anticipation. `confirmation: null` = aucune confirmation effective n'a été faite. */
+export interface PaiementAnticipe {
+  confirmation: ConfirmationPaiement | null;
+}
+
+/**
  * Un mouvement RÉEL d'argent. Rattaché à une échéance (acompte, solde…) ou « non prévu » (aucune échéance :
  * filet de sécurité C1, jamais perdu, jamais compté deux fois).
  */
@@ -107,6 +130,8 @@ export interface Versement {
   nature?: NatureRegle;
   libelle?: string;
   personne?: string;
+  /** Correction D-C29 (16 décembre 2026) : ce versement est déclaré payé ou reçu PAR ANTICIPATION. Voir `PaiementAnticipe`. Facultatif : sans lui, rien ne change. */
+  paiementAnticipe?: PaiementAnticipe;
 }
 
 /** Une rentrée sans échéance (cadeau, petit travail, vente, prime) : comptée une seule fois, à sa date réelle. */
@@ -116,6 +141,8 @@ export interface RentreeOccasionnelle {
   montant: Centimes;
   libelle: string;
   personne?: string;
+  /** Correction D-C29 : cette rentrée est déclarée reçue PAR ANTICIPATION. Facultatif : sans lui, rien ne change. */
+  paiementAnticipe?: PaiementAnticipe;
 }
 
 export type TypePeriode = 'mois-civil' | 'jour-choisi' | 'paie-a-paie';

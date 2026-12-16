@@ -7,7 +7,7 @@
 // l'argent présent sur un compte (R4.14, point 6).
 
 import type { DateCivile } from './dates.ts';
-import type { BilanPeriode, CandidatRapprochement, Centimes, RapprochementDepense, ResultatMoteur } from './types.ts';
+import type { BilanPeriode, CandidatRapprochement, Centimes, PaiementAnticipe, RapprochementDepense, ResultatMoteur } from './types.ts';
 
 /** Une catégorie rattachée à un budget, sur [depuis, jusqua[ (bornes facultatives) : une catégorie n'a qu'un budget à la fois (R4.12). */
 export interface RattachementCategorie {
@@ -72,6 +72,11 @@ export interface Depense {
    * Jamais automatique. La dépense garde sa vraie date.
    */
   compterDansLaPremierePeriode?: boolean;
+  /**
+   * Correction D-C29 : cette dépense est déclarée payée PAR ANTICIPATION. Tant que le paiement n'est pas confirmé effectivement, elle n'est pas comptée comme
+   * réalisée dans l'argent restant à ce jour (le reste libre ne change pas). La confirmation porte sur le TOTAL de la dépense (somme de ses parts).
+   */
+  paiementAnticipe?: PaiementAnticipe;
   /**
    * Temps 2B-3 (R9.6, R9.8, M13) : ce que des bons d'achat ou des avoirs ont payé de cette dépense. `montant` reste le TOTAL du ticket ; les
    * parts sont l'ARGENT RÉELLEMENT PAYÉ (total − bons). Un bon n'est jamais une baisse de prix ni une seconde dépense.
@@ -363,6 +368,8 @@ export interface Deplacement {
    * Lève l'alerte K17 de ce déplacement SEUL, sans changer aucun chiffre ; elle revient si la couverture change encore.
    */
   gardeCouvertA?: Centimes | null;
+  /** Correction D-C29 : ce déplacement est déclaré fait PAR ANTICIPATION (même règle que pour une dépense). */
+  paiementAnticipe?: PaiementAnticipe;
 }
 
 /** Des espèces prises au distributeur : aucun effet sur aucun calcul, aucune dépense créée, aucun « portefeuille d'espèces » (S-47). */
@@ -497,6 +504,8 @@ export interface Remboursement {
   modifieeLe?: string | null;
   /** Date avant la dernière correction de date. */
   datePrecedente?: DateCivile | null;
+  /** Correction D-C29 : ce remboursement est déclaré reçu PAR ANTICIPATION (même règle que pour une dépense). */
+  paiementAnticipe?: PaiementAnticipe;
 }
 
 export type OrigineBon = 'achete' | 'cadeau' | 'avoir-de-retour';
