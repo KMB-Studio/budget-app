@@ -6,7 +6,7 @@
 // trop tôt (avant la date du paiement), trop tard (après la date du calcul), ou périmée (le montant ou la date du fait a changé depuis).
 // Le calcul de référence est écrit AUTREMENT que le moteur : des sommes et des comparaisons sur les faits bruts, jamais un appel au moteur.
 
-import type { Centimes, FaitsBudgets, FaitsMoteur, PaiementAnticipe, ResultatFiabilite } from '../../../src/engine/index';
+import { cleEcheance, type Centimes, type FaitsBudgets, type FaitsMoteur, type PaiementAnticipe, type ResultatFiabilite } from '../../../src/engine/index';
 import { type CasMilieu, reference, tirerCasMilieu } from './aides-fiabilite-tirages';
 import { choisir, entier, jour } from './aides-report-tirages';
 
@@ -60,8 +60,29 @@ function tirerMarqueur(h: () => number, fait: Omit<FaitMarque, 'marqueur'>, t: n
   }
 }
 
-export function tirerCasAnticipe(h: () => number): CasAnticipe {
+/**
+ * Le monde « en milieu de mois » ; dans un quart des cas, TOUT est payé au plus tard le jour du calcul (c'est là que « tous les montants confirmés » est vrai, et que
+ * la condition de « certain » dépend uniquement des paiements anticipés).
+ */
+function tirerMondeAnticipe(h: () => number): CasMilieu {
   const base = tirerCasMilieu(h);
+  if (h() >= 0.25) {
+    return base;
+  }
+  const t = base.jourDuCalcul;
+  const lignes = base.lignes.map((l) => (l.jourReel !== null && l.jourReel <= t ? l : { ...l, jourReel: Math.max(1, Math.min(t, l.jourNominal)) }));
+  const rentrees = base.rentrees.map((r) => ({ ...r, jour: Math.min(r.jour, t) }));
+  const f: FaitsMoteur = {
+    ...base.f,
+    versements: lignes.map((l) => ({ id: `v-${l.id}`, echeanceCle: cleEcheance(l.id, date(l.jourNominal)), dateReelle: date(l.jourReel!), montant: l.montant })),
+    statuts: lignes.map((l) => ({ cle: cleEcheance(l.id, date(l.jourNominal)), complete: true })),
+    rentreesOccasionnelles: rentrees.map((r) => ({ id: r.id, dateReelle: date(r.jour), montant: r.montant, libelle: r.id })),
+  };
+  return { ...base, lignes, rentrees, f };
+}
+
+export function tirerCasAnticipe(h: () => number): CasAnticipe {
+  const base = tirerMondeAnticipe(h);
   const t = base.jourDuCalcul;
   const faits: FaitMarque[] = [];
   for (const l of base.lignes) {

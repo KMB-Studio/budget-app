@@ -10,25 +10,32 @@
 //  - une borne n'existe que si ses conditions sont toutes remplies sur TOUTE la chaîne des périodes (R19.5, R19.6, R-C5) ; sinon, calcul partiel ;
 //  - un inconnu n'est jamais un zéro, une borne n'est jamais un montant ni « disponible » ;
 //  - « réalisé » = reçu ou payé ET daté au plus tard le jour du calcul ; le passage d'une date n'est JAMAIS une preuve de paiement (R19.4) ;
-//  - un fait déjà saisi mais daté plus tard est « prévu » (D-C29 = A) : exclu de l'argent restant, de « certain » et des bornes.
+//  - un fait déjà saisi mais daté plus tard est « prévu » (D-C29 = A) : exclu de l'argent restant, de « certain » et des bornes ;
+//  - CORRECTION D-C29 (16 décembre 2026) : un fait DÉCLARÉ payé par anticipation (champ facultatif `paiementAnticipe`) n'est « réalisé » qu'après une CONFIRMATION
+//    EFFECTIVE (le jour du paiement ou après, jamais avant, jamais datée après le calcul, jamais périmée par une modification) : le passage de sa date ne suffit pas.
+//    Tant qu'elle manque, il est « à confirmer » : exclu de l'argent restant à ce jour (qui devient une borne), listé à part, jamais « certain ». Sans marqueur, le
+//    résultat est strictement celui d'avant la correction.
 // KOMBIEN calcule, explique, conseille et alerte. L'utilisateur reste toujours libre de décider.
 
 import { calculerBilansAvecBudgets } from './budgets.ts';
 import type { BilanPeriodeBudgets, FaitsBudgets, ResultatBudgets } from './budgets-types.ts';
-import { comparerDates, libelleDate, type DateCivile } from './dates.ts';
-import { ErreurMoteur } from './erreurs.ts';
+import { comparerDates, estDateValide, libelleDate, type DateCivile } from './dates.ts';
+import { libelleEuros } from './deplacements.ts';
+import { ErreurMoteur, verifierCentimes } from './erreurs.ts';
 import {
   NATURES_DES_TROIS_MONTANTS,
   type AvertissementFiabilite,
   type BilanPeriodeFiabilite,
   type ConditionsCertain,
   type EtatMontant,
+  type FaitAConfirmer,
   type FaitDatePlusTard,
   type FaitsConnus,
   type FiabilitePeriode,
   type MontantFiable,
   type NiveauFiabilite,
   type OptionsFiabilite,
+  type RaisonAConfirmer,
   type RaisonMontant,
   type ResultatFiabilite,
   type SensDuManque,
@@ -36,7 +43,7 @@ import {
 } from './fiabilite-types.ts';
 import { ajouterReport } from './report.ts';
 import type { BilanPeriodeReport, FaitsReport, OptionsReport, ReportPeriode } from './report-types.ts';
-import type { Centimes, FaitsMoteur, Ligne, OptionsCalcul } from './types.ts';
+import type { Centimes, FaitsMoteur, Ligne, OptionsCalcul, PaiementAnticipe } from './types.ts';
 
 // ───────────────────────────── Un montant et ses bornes (R19.5, R19.6) ─────────────────────────────
 
@@ -164,12 +171,14 @@ function sommeMontants(valeurs: readonly Centimes[]): Centimes {
   return valeurs.reduce((total, x) => total + x, 0);
 }
 
-function basePeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | undefined, niveauCertain: boolean): BasePeriode {
+function basePeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | undefined, niveauCertain: boolean, flux: FluxPeriode): BasePeriode {
   const aJour = depensesAJourA(bilan, aujourdhui);
   const directions = directionsDe(bilan);
   const estime = bilan.estimes.length > 0;
+  const aConfirmer = flux.autres.filter((f) => estAConfirmer(f.etat));
   const conditions: ConditionsCertain = {
-    montantsConfirmes: montantsConfirmes(bilan, aujourdhui),
+    // Un paiement déclaré par anticipation sans confirmation effective n'est pas « confirmé » (correction D-C29), même si sa date est passée.
+    montantsConfirmes: montantsConfirmes(bilan, aujourdhui) && aConfirmer.length === 0,
     categoriesCompletes: bilan.categoriesACompleter.length === 0,
     depensesAJour: aJour,
     aucuneIncoherence: !bilan.aVerifier,
@@ -215,7 +224,91 @@ function basePeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | undefi
       donnees: { jusquau: jusqua },
     });
   }
+  // A9 (correction D-C29) : une question, jamais un refus. Seulement avec une date de calcul (sans elle, rien n'est « daté plus tôt » ou « plus tard »).
+  if (aujourdhui !== undefined) {
+    for (const f of aConfirmer) {
+      avertissements.push({
+        code: 'A9',
+        periode: bilan.periode.debut,
+        message: messageAConfirmer(f),
+        donnees: { reference: f.id, dateReelle: f.date, nature: f.nature, raison: f.etat as RaisonAConfirmer },
+      });
+    }
+  }
   return { aJour, directions, estime, conditions, certaine, propre: montantFiable(classement, certaine), faitsConnus, avertissements };
+}
+
+// ───────────────────────────── Les paiements déclarés par anticipation (correction D-C29) ─────────────────────────────
+
+/** Ce que l'on sait d'un fait déclaré payé par anticipation : son marqueur et l'état ACTUEL du fait (date, montant), pour détecter une modification. */
+interface Anticipe {
+  marqueur: PaiementAnticipe;
+  date: DateCivile;
+  montant: Centimes;
+}
+
+/** `realise` : compté dans l'argent restant ; `prevu` : daté après la date du calcul ; sinon « à confirmer » (déclaré payé par anticipation, sans confirmation effective). */
+type EtatFait = 'realise' | 'prevu' | RaisonAConfirmer;
+
+const estAConfirmer = (etat: EtatFait): etat is RaisonAConfirmer => etat !== 'realise' && etat !== 'prevu';
+
+/**
+ * L'état d'un fait (le seul endroit où il est décidé). Dans cet ordre :
+ *  1. daté après la date du calcul → « prévu » (D-C29 = A), marqueur ou non ;
+ *  2. sans marqueur → « réalisé » (anciennes données : rien ne change) ;
+ *  3. avec marqueur : aucune confirmation → « à confirmer » ; le montant ou la date a changé depuis la confirmation → RÉEXAMEN, elle tombe ; confirmation
+ *     datée avant le jour du paiement → jamais avant ; confirmation datée après la date du calcul → pas encore effective ; sinon « réalisé » (le jour du paiement est autorisé).
+ * Sans date de calcul, « prévu » et « pas encore effective » ne peuvent pas être décidés : seuls les autres cas comptent.
+ */
+function etatDuFait(anticipe: Anticipe | undefined, date: DateCivile, aujourdhui: DateCivile | undefined): EtatFait {
+  const dateDuFait = anticipe?.date ?? date;
+  if (aujourdhui !== undefined && comparerDates(dateDuFait, aujourdhui) > 0) {
+    return 'prevu';
+  }
+  if (anticipe === undefined) {
+    return 'realise';
+  }
+  const confirmation = anticipe.marqueur.confirmation;
+  if (confirmation === null) {
+    return 'non-confirme';
+  }
+  if (confirmation.montant !== anticipe.montant || confirmation.dateDuFait !== anticipe.date) {
+    return 'modifie-depuis-la-confirmation';
+  }
+  if (comparerDates(confirmation.faiteLe, anticipe.date) < 0) {
+    return 'confirmation-avant-la-date';
+  }
+  if (aujourdhui !== undefined && comparerDates(confirmation.faiteLe, aujourdhui) > 0) {
+    return 'confirmation-apres-le-calcul';
+  }
+  return 'realise';
+}
+
+/** Lit et valide un marqueur : jamais deviné, jamais réparé (un marqueur mal formé est refusé avec une explication). */
+function lirePaiementAnticipe(valeur: unknown, contexte: string): PaiementAnticipe {
+  const mauvais = (detail: string): ErreurMoteur => new ErreurMoteur(`${contexte} : le paiement anticipé est mal formé (${detail}).`);
+  if (valeur === null || typeof valeur !== 'object' || Array.isArray(valeur)) {
+    throw mauvais('un objet avec une « confirmation » est attendu');
+  }
+  const confirmation = (valeur as Record<string, unknown>)['confirmation'];
+  if (confirmation === null) {
+    return { confirmation: null };
+  }
+  if (confirmation === undefined || typeof confirmation !== 'object' || Array.isArray(confirmation)) {
+    throw mauvais('la « confirmation » doit être nulle (pas encore confirmé) ou un objet');
+  }
+  const c = confirmation as Record<string, unknown>;
+  if (!estDateValide(c['faiteLe'])) {
+    throw mauvais('le jour de la confirmation n\'est pas une date AAAA-MM-JJ valide');
+  }
+  if (!estDateValide(c['dateDuFait'])) {
+    throw mauvais('la date du fait confirmé n\'est pas une date AAAA-MM-JJ valide');
+  }
+  verifierCentimes(c['montant'], `${contexte} (paiement anticipé, confirmation)`);
+  if ((c['montant'] as number) < 0) {
+    throw mauvais('le montant confirmé ne peut pas être négatif');
+  }
+  return { confirmation: { faiteLe: c['faiteLe'], montant: c['montant'] as number, dateDuFait: c['dateDuFait'] } };
 }
 
 // ───────────────────────────── Les trois montants (R18, D-C26, D-C29) ─────────────────────────────
@@ -223,79 +316,239 @@ function basePeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | undefi
 interface Morceau {
   date: DateCivile;
   montant: Centimes;
+  /** Présent seulement si le fait propriétaire est déclaré payé par anticipation (sans lui : comportement d'avant la correction). */
+  anticipe?: Anticipe;
 }
 
-/** Les versements que l'on peut retrouver par leur identifiant : ceux de l'utilisateur, plus ceux que le temps 2B en dérive (dépense rattachée à une charge, déplacement vers l'épargne). */
-function versementsConnus(faits: FaitsMoteur, faitsBudgets: FaitsBudgets): Map<string, Morceau> {
-  const connus = new Map<string, Morceau>();
+/** Tout ce que l'on retrouve par identifiant dans les faits bruts : les versements (y compris dérivés), et les marqueurs des rentrées, dépenses, remboursements, déplacements. */
+interface FaitsLus {
+  connus: Map<string, Morceau>;
+  rentrees: Map<string, Anticipe>;
+  depenses: Map<string, Anticipe>;
+  remboursements: Map<string, Anticipe>;
+  deplacements: Map<string, Anticipe>;
+  /** Au moins un fait (non supprimé) est déclaré payé par anticipation. Sinon, tout le chemin d'avant la correction est suivi à l'identique. */
+  avecMarqueurs: boolean;
+}
+
+/**
+ * Les versements que l'on peut retrouver par leur identifiant : ceux de l'utilisateur, plus ceux que le temps 2B en dérive (dépense rattachée à une charge,
+ * déplacement vers l'épargne) ; et les marqueurs « payé par anticipation » (validés ici : un marqueur mal formé est refusé, même sur un fait supprimé).
+ */
+function lireFaits(faits: FaitsMoteur, faitsBudgets: FaitsBudgets): FaitsLus {
+  const lus: FaitsLus = { connus: new Map(), rentrees: new Map(), depenses: new Map(), remboursements: new Map(), deplacements: new Map(), avecMarqueurs: false };
+  // Un fait NON marqué ne coûte presque rien : aucun texte, aucun objet n'est construit pour lui.
+  const anticipeDe = (marqueur: unknown, contexte: string, date: DateCivile, montant: Centimes, compte: boolean): Anticipe => {
+    const anticipe: Anticipe = { marqueur: lirePaiementAnticipe(marqueur, contexte), date, montant };
+    lus.avecMarqueurs = lus.avecMarqueurs || compte;
+    return anticipe;
+  };
+
   for (const v of faits.versements ?? []) {
-    connus.set(v.id, { date: v.dateReelle, montant: v.montant });
+    lus.connus.set(
+      v.id,
+      v.paiementAnticipe === undefined
+        ? { date: v.dateReelle, montant: v.montant }
+        : { date: v.dateReelle, montant: v.montant, anticipe: anticipeDe(v.paiementAnticipe, `Le versement « ${v.id} »`, v.dateReelle, v.montant, true) },
+    );
+  }
+  for (const r of faits.rentreesOccasionnelles ?? []) {
+    if (r.paiementAnticipe !== undefined) {
+      lus.rentrees.set(`rentree:${r.id}`, anticipeDe(r.paiementAnticipe, `La rentrée « ${r.id} »`, r.dateReelle, r.montant, true));
+    }
   }
   for (const depense of faitsBudgets.depenses ?? []) {
-    if (depense.supprimee === true) {
+    const supprimee = depense.supprimee === true;
+    // Validé même sur une dépense supprimée (un marqueur mal formé est refusé), mais seule une dépense comptée est indexée.
+    const anticipe =
+      depense.paiementAnticipe === undefined
+        ? undefined
+        : anticipeDe(depense.paiementAnticipe, `La dépense « ${depense.id} »`, depense.date, sommeMontants(depense.parts.map((p) => p.montant)), !supprimee);
+    if (supprimee) {
       continue;
+    }
+    if (anticipe !== undefined) {
+      lus.depenses.set(depense.id, anticipe);
     }
     depense.parts.forEach((part, i) => {
       if (part.echeanceCle !== undefined && part.echeanceCle !== null) {
         const reference = part.id ?? (depense.parts.length === 1 ? depense.id : `${depense.id}#${i + 1}`);
-        connus.set(`depense:${reference}`, { date: depense.date, montant: part.montant });
+        lus.connus.set(`depense:${reference}`, anticipe === undefined ? { date: depense.date, montant: part.montant } : { date: depense.date, montant: part.montant, anticipe });
       }
     });
   }
   for (const d of faitsBudgets.deplacements ?? []) {
-    if (d.annule !== true && d.de.genre === 'reste-libre' && d.vers.genre === 'epargne') {
-      connus.set(`deplacement:${d.id}`, { date: d.date, montant: d.montant });
+    const annule = d.annule === true;
+    const anticipe = d.paiementAnticipe === undefined ? undefined : anticipeDe(d.paiementAnticipe, `Le déplacement « ${d.id} »`, d.date, d.montant, !annule);
+    if (annule) {
+      continue;
+    }
+    if (anticipe !== undefined) {
+      lus.deplacements.set(d.id, anticipe);
+    }
+    if (d.de.genre === 'reste-libre' && d.vers.genre === 'epargne') {
+      lus.connus.set(`deplacement:${d.id}`, anticipe === undefined ? { date: d.date, montant: d.montant } : { date: d.date, montant: d.montant, anticipe });
     }
   }
-  return connus;
+  for (const r of faitsBudgets.remboursements ?? []) {
+    if (r.paiementAnticipe !== undefined) {
+      const supprime = r.supprime === true;
+      const anticipe = anticipeDe(r.paiementAnticipe, `Le remboursement « ${r.id} »`, r.date, r.montant, !supprime);
+      if (!supprime) {
+        lus.remboursements.set(r.id, anticipe);
+      }
+    }
+  }
+  return lus;
 }
 
-/** Les morceaux datés de ce qu'une ligne a reçu ou payé ; `null` si on ne peut pas les séparer sans deviner. */
-function morceauxDeLigne(ligne: Ligne, connus: ReadonlyMap<string, Morceau>): Morceau[] | null {
+/**
+ * Les morceaux datés de ce qu'une ligne a reçu ou payé ; `null` si on ne peut pas les séparer sans deviner.
+ * Quand un versement de la ligne est déclaré payé par anticipation, on ne fusionne JAMAIS les versements d'une même date : chacun a son propre état.
+ */
+function morceauxDeLigne(ligne: Ligne, faits: FaitsLus): Morceau[] | null {
   if (ligne.montantRecu === 0 && ligne.datesReelles.length === 0) {
     return [];
   }
+  if (ligne.origine === 'occasionnelle') {
+    const anticipe = faits.rentrees.get(ligne.id);
+    if (anticipe !== undefined) {
+      return [{ date: anticipe.date, montant: ligne.montantRecu, anticipe }];
+    }
+  }
   const premiere = ligne.datesReelles[0];
-  if (premiere !== undefined && ligne.datesReelles.every((d) => d === premiere)) {
+  const memeDate = premiere !== undefined && ligne.datesReelles.every((d) => d === premiere);
+  if (memeDate && !faits.avecMarqueurs) {
     return [{ date: premiere, montant: ligne.montantRecu }];
   }
-  const trouves = ligne.versementIds.map((id) => connus.get(id));
+  const trouves = ligne.versementIds.map((id) => faits.connus.get(id));
+  if (memeDate && !trouves.some((m) => m?.anticipe !== undefined)) {
+    return [{ date: premiere, montant: ligne.montantRecu }];
+  }
   if (trouves.length > 0 && trouves.every((m): m is Morceau => m !== undefined) && sommeMontants(trouves.map((m) => m.montant)) === ligne.montantRecu) {
     return trouves;
   }
   return null;
 }
 
+const natureDuFait = (ligne: Ligne): FaitDatePlusTard['nature'] =>
+  ligne.origine === 'occasionnelle' ? 'rentree' : ligne.nature === 'revenu' ? 'revenu' : ligne.nature === 'epargne' ? 'epargne' : 'charge';
+
+/** Un fait qui entre dans l'argent restant (ou qui devrait y entrer), avec son état. `signe` : +1 une entrée, −1 une sortie. */
+interface Flux {
+  id: string;
+  nature: FaitDatePlusTard['nature'];
+  signe: 1 | -1;
+  date: DateCivile;
+  montant: Centimes;
+  etat: EtatFait;
+}
+
+interface FluxPeriode {
+  /** Le net (signé) de tous les faits « réalisés » : ce qui entre dans l'argent restant à ce jour. Ignoré sans date de calcul. */
+  realise: Centimes;
+  /** Les faits PRÉVUS (datés après le calcul) et les faits À CONFIRMER, rien d'autre (un fait réalisé n'a pas besoin d'être gardé : seul son net compte). */
+  autres: Flux[];
+  /** Une ligne dont les versements tombent des deux côtés de la date sans qu'on puisse les séparer : on ne devine pas. */
+  ambigu: boolean;
+}
+
+/**
+ * Tous les faits d'une période, classés « réalisé / prévu / à confirmer ». SANS date de calcul, seuls les faits déclarés payés par anticipation sont classés (pour
+ * que « certain » ne les ignore pas) ; les autres n'ont ni « prévu » ni « réalisé ».
+ */
+function fluxDeLaPeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | undefined, faits: FaitsLus): FluxPeriode {
+  const resultat: FluxPeriode = { realise: 0, autres: [], ambigu: false };
+  if (aujourdhui === undefined && !faits.avecMarqueurs) {
+    return resultat;
+  }
+  const ajouter = (id: string, nature: Flux['nature'], signe: 1 | -1, date: DateCivile, montant: Centimes, anticipe: Anticipe | undefined): void => {
+    if (aujourdhui === undefined && anticipe === undefined) {
+      return;
+    }
+    const etat = etatDuFait(anticipe, date, aujourdhui);
+    if (etat === 'realise') {
+      resultat.realise += signe * montant;
+    } else {
+      resultat.autres.push({ id, nature, signe, date, montant, etat });
+    }
+  };
+  for (const ligne of bilan.lignes) {
+    if (ligne.informative) {
+      continue;
+    }
+    const morceaux = morceauxDeLigne(ligne, faits);
+    if (morceaux === null) {
+      // Une ligne dont les versements tombent des deux côtés de la date, sans qu'on puisse les séparer : on ne devine pas.
+      resultat.ambigu = true;
+      continue;
+    }
+    for (const m of morceaux) {
+      ajouter(ligne.id, natureDuFait(ligne), ligne.nature === 'revenu' ? 1 : -1, m.date, m.montant, m.anticipe);
+    }
+  }
+  for (const d of bilan.budgets.depenses) {
+    ajouter(d.reference, 'depense', -1, d.dateReelle, d.montant, faits.depenses.get(d.depenseId));
+  }
+  for (const r of bilan.budgets.remboursements.liste) {
+    ajouter(r.id, 'remboursement', 1, r.date, r.montant, faits.remboursements.get(r.id));
+  }
+  // Les déplacements d'argent qui entrent ou sortent de l'argent restant : l'épargne qui revient (apport) et ce qui part d'un budget vers l'épargne.
+  // Un déplacement du reste libre vers l'épargne est déjà un versement d'épargne du temps 2A (une ligne ci-dessus).
+  for (const d of bilan.budgets.deplacements.liste) {
+    const apport = d.de.genre === 'epargne' && d.vers.genre !== 'epargne';
+    const versement = d.de.genre === 'budget' && d.vers.genre === 'epargne';
+    if (apport || versement) {
+      ajouter(d.id, 'deplacement', apport ? 1 : -1, d.date, d.montant, faits.deplacements.get(d.id));
+    }
+  }
+  return resultat;
+}
+
+/** Le texte de la question A9 : une information et une invitation, jamais un refus, jamais « disponible » ni « en banque ». */
+function messageAConfirmer(f: Flux): string {
+  const fait = `Le paiement du ${libelleDate(f.date)} (${libelleEuros(f.montant)})`;
+  const suite = 'n\'est pas compté comme déjà fait dans l\'argent restant à ce jour. Confirmez-le quand il a bien eu lieu.';
+  switch (f.etat) {
+    case 'confirmation-avant-la-date':
+      return `${fait} a été confirmé avant le jour du paiement : cela ne suffit pas, il ${suite}`;
+    case 'confirmation-apres-le-calcul':
+      return `${fait} est confirmé à une date postérieure à la date du calcul : cette confirmation n'est pas encore effective, il ${suite}`;
+    case 'modifie-depuis-la-confirmation':
+      return `${fait} a été modifié depuis sa confirmation (montant ou date) : la confirmation est à refaire, il ${suite}`;
+    default:
+      return `${fait} est déclaré fait par anticipation, mais le passage de sa date ne suffit pas : il ${suite}`;
+  }
+}
+
 interface ContexteTrois {
   aujourdhui: DateCivile | undefined;
   niveauCertain: boolean;
-  connus: ReadonlyMap<string, Morceau>;
   /** Les dépenses sont-elles à jour dans TOUTES les périodes précédentes (les cumulés entrants en dépendent) ? */
   precedentesAJour: boolean;
 }
 
-const natureDuFait = (ligne: Ligne): FaitDatePlusTard['nature'] =>
-  ligne.origine === 'occasionnelle' ? 'rentree' : ligne.nature === 'revenu' ? 'revenu' : ligne.nature === 'epargne' ? 'epargne' : 'charge';
-
-function calculerTrois(bilan: BilanPeriodeReport, base: BasePeriode, contexte: ContexteTrois): TroisMontants {
+function calculerTrois(bilan: BilanPeriodeReport, base: BasePeriode, contexte: ContexteTrois, fluxPeriode: FluxPeriode): TroisMontants {
   const { aujourdhui } = contexte;
   const b = bilan.budgets;
-  const realise = (date: DateCivile): boolean => aujourdhui !== undefined && comparerDates(date, aujourdhui) <= 0;
 
   let revenusAVenir = 0;
   let chargesAVenir = 0;
   let epargneAVenir = 0;
   let dejaSaisi = 0;
+  let aConfirmerNet = 0;
   let argent = b.cumulesEntrants;
-  let ambigu = false;
   const faitsPlusTard: FaitDatePlusTard[] = [];
+  const faitsAConfirmer: FaitAConfirmer[] = [];
   const passees: { id: string; revenu: boolean }[] = [];
+  // Le sens dans lequel un paiement à confirmer ferait bouger l'argent restant : une sortie le baisserait (« au plus »), une entrée le monterait (« au moins »).
+  let confirmerBas = false;
+  let confirmerHaut = false;
 
   for (const ligne of bilan.lignes) {
     if (ligne.informative) {
       continue;
     }
-    const signe = ligne.nature === 'revenu' ? 1 : -1;
     const aVenir = ligne.montantCompte === null ? 0 : Math.max(0, ligne.montantCompte - ligne.montantRecu);
     if (ligne.nature === 'revenu') {
       revenusAVenir += aVenir;
@@ -306,20 +559,6 @@ function calculerTrois(bilan: BilanPeriodeReport, base: BasePeriode, contexte: C
     }
     if (aujourdhui === undefined) {
       continue;
-    }
-    const morceaux = morceauxDeLigne(ligne, contexte.connus);
-    if (morceaux === null) {
-      // Une ligne dont les versements tombent des deux côtés de la date, sans qu'on puisse les séparer : on ne devine pas.
-      ambigu = true;
-    } else {
-      for (const m of morceaux) {
-        if (realise(m.date)) {
-          argent += signe * m.montant;
-        } else {
-          dejaSaisi += signe * m.montant;
-          faitsPlusTard.push({ id: ligne.id, nature: natureDuFait(ligne), date: m.date, montant: m.montant });
-        }
-      }
     }
     if (
       ligne.origine === 'echeance' &&
@@ -332,51 +571,37 @@ function calculerTrois(bilan: BilanPeriodeReport, base: BasePeriode, contexte: C
   }
 
   if (aujourdhui !== undefined) {
-    for (const d of b.depenses) {
-      if (realise(d.dateReelle)) {
-        argent -= d.montant;
-      } else {
-        dejaSaisi -= d.montant;
-        faitsPlusTard.push({ id: d.reference, nature: 'depense', date: d.dateReelle, montant: d.montant });
-      }
-    }
-    for (const r of b.remboursements.liste) {
-      if (realise(r.date)) {
-        argent += r.montant;
-      } else {
-        dejaSaisi += r.montant;
-        faitsPlusTard.push({ id: r.id, nature: 'remboursement', date: r.date, montant: r.montant });
-      }
-    }
-    // Les déplacements d'argent qui entrent ou sortent de l'argent restant : l'épargne qui revient (apport) et ce qui part d'un budget vers l'épargne.
-    // Un déplacement du reste libre vers l'épargne est déjà un versement d'épargne du temps 2A (une ligne ci-dessus).
-    for (const d of b.deplacements.liste) {
-      const apport = d.de.genre === 'epargne' && d.vers.genre !== 'epargne';
-      const versement = d.de.genre === 'budget' && d.vers.genre === 'epargne';
-      if (!apport && !versement) {
-        continue;
-      }
-      const signe = apport ? 1 : -1;
-      if (realise(d.date)) {
-        argent += signe * d.montant;
-      } else {
-        dejaSaisi += signe * d.montant;
-        faitsPlusTard.push({ id: d.id, nature: 'deplacement', date: d.date, montant: d.montant });
+    argent += fluxPeriode.realise;
+    for (const f of fluxPeriode.autres) {
+      const net = f.signe * f.montant;
+      if (f.etat === 'prevu') {
+        dejaSaisi += net;
+        faitsPlusTard.push({ id: f.id, nature: f.nature, date: f.date, montant: f.montant });
+      } else if (estAConfirmer(f.etat)) {
+        // Déclaré payé par anticipation, sans confirmation effective : jamais réalisé, jamais ignoré (il reste dans le reste prévisionnel et le reste libre).
+        aConfirmerNet += net;
+        faitsAConfirmer.push({ id: f.id, nature: f.nature, date: f.date, montant: f.montant, raison: f.etat });
+        confirmerBas = confirmerBas || f.signe < 0;
+        confirmerHaut = confirmerHaut || f.signe > 0;
       }
     }
   }
+  const ambigu = aujourdhui !== undefined && fluxPeriode.ambigu;
 
   // La chaîne, calculée de deux façons INDÉPENDANTES : les flux (ci-dessus) contre le reste libre du moteur plus les budgets restants.
   const restePrevisionnelConnu = bilan.sousTotalConnu + b.budgetsRestants;
-  const juste = aujourdhui === undefined || bilan.periode.previsionnelle ? true : !ambigu && argent + revenusAVenir - chargesAVenir - epargneAVenir + dejaSaisi === restePrevisionnelConnu;
+  const juste =
+    aujourdhui === undefined || bilan.periode.previsionnelle
+      ? true
+      : !ambigu && argent + revenusAVenir - chargesAVenir - epargneAVenir + dejaSaisi + aConfirmerNet === restePrevisionnelConnu;
 
-  // L'argent restant à ce jour : les échéances passées sans versement saisi sont des MANQUES (le passage d'une date n'est pas une preuve de paiement).
+  // L'argent restant à ce jour : les échéances passées sans versement saisi, et les paiements à confirmer, sont des MANQUES (le passage d'une date n'est pas une preuve de paiement).
   let argentRestant: MontantFiable | null = null;
   if (aujourdhui !== undefined) {
     const categories = bilan.categoriesACompleter;
     const directions: Directions = {
-      bas: passees.some((p) => !p.revenu) || categories.some((c) => c === 'charges' || c === 'epargne'),
-      haut: passees.some((p) => p.revenu) || categories.includes('revenus'),
+      bas: passees.some((p) => !p.revenu) || categories.some((c) => c === 'charges' || c === 'epargne') || confirmerBas,
+      haut: passees.some((p) => p.revenu) || categories.includes('revenus') || confirmerHaut,
     };
     const classement = classer({
       ...directions,
@@ -421,15 +646,27 @@ function calculerTrois(bilan: BilanPeriodeReport, base: BasePeriode, contexte: C
           resteLibre: report.total,
         };
 
+  const parDateEtId = (x: { date: DateCivile; id: string }, y: { date: DateCivile; id: string }): number => comparerDates(x.date, y.date) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
+  const aConfirmerPresent = faitsAConfirmer.length > 0;
   return {
     dateDuCalcul: aujourdhui ?? null,
     argentRestant,
     restePrevisionnel,
     resteLibre,
     natures: NATURES_DES_TROIS_MONTANTS,
-    termes: { revenusAVenir, chargesAVenir, epargneAVenir, dejaSaisiDatePlusTard: dejaSaisi, budgetsRestants: b.budgetsRestants, juste },
+    termes: {
+      revenusAVenir,
+      chargesAVenir,
+      epargneAVenir,
+      dejaSaisiDatePlusTard: dejaSaisi,
+      // Présent seulement s'il existe un fait à confirmer : sans marqueur, le résultat est strictement celui d'avant la correction.
+      ...(aConfirmerPresent ? { dejaSaisiAConfirmer: aConfirmerNet } : {}),
+      budgetsRestants: b.budgetsRestants,
+      juste,
+    },
     echeancesPasseesNonConfirmees: passees.map((p) => p.id).sort(),
-    faitsDatesPlusTard: faitsPlusTard.sort((x, y) => comparerDates(x.date, y.date) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)),
+    faitsDatesPlusTard: faitsPlusTard.sort(parDateEtId),
+    ...(aConfirmerPresent ? { faitsAConfirmer: faitsAConfirmer.sort(parDateEtId) } : {}),
     avecReport,
   };
 }
@@ -511,14 +748,16 @@ export function ajouterFiabilite(
 ): ResultatFiabilite {
   const niveauCertain = lireOptions(optionsFiabilite);
   const aujourdhui = entrees.options.aujourdhui;
-  const bases = resultat.periodes.map((p) => basePeriode(p, aujourdhui, niveauCertain));
+  // Les faits bruts : les versements retrouvables par identifiant et les marqueurs « payé par anticipation » (validés ici, correction D-C29).
+  const faitsLus = lireFaits(entrees.faits, entrees.faitsBudgets);
+  const flux = resultat.periodes.map((p) => fluxDeLaPeriode(p, aujourdhui, faitsLus));
+  const bases = resultat.periodes.map((p, i) => basePeriode(p, aujourdhui, niveauCertain, flux[i]!));
 
   // R-C2 cas 1 : seulement avec l'option, et seulement pour les périodes certaines. Sans option, le report est calculé exactement comme avant.
   const { periodesCertaines: _fourni, ...autresOptions } = optionsReport;
   const certaines = resultat.periodes.filter((_p, i) => bases[i]!.certaine).map((p) => p.periode.debut);
   const rapport = ajouterReport(resultat, faitsReport, certaines.length > 0 ? { ...autresOptions, periodesCertaines: certaines } : autresOptions);
 
-  const connus = versementsConnus(entrees.faits, entrees.faitsBudgets);
   let chaine = chaineNeuve(0);
   let precedentesAJour = true;
   const periodes: BilanPeriodeFiabilite[] = rapport.periodes.map((bilan, i) => {
@@ -546,7 +785,7 @@ export function ajouterFiabilite(
       propre: base.propre,
       total: calculerTotal(bilan, base, chaine, niveauCertain),
       faitsConnus: base.faitsConnus,
-      trois: calculerTrois(bilan, base, { aujourdhui, niveauCertain, connus, precedentesAJour }),
+      trois: calculerTrois(bilan, base, { aujourdhui, niveauCertain, precedentesAJour }, flux[i]!),
       avertissements: base.avertissements,
     };
     precedentesAJour = precedentesAJour && base.aJour;

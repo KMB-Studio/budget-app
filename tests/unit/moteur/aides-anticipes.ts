@@ -15,6 +15,7 @@ import type {
   PaiementAnticipe,
   RegleRecurrente,
   ResultatFiabilite,
+  StatutEcheance,
   Versement,
 } from '../../../src/engine/index';
 import { avecRecus, E, faits, mensuelle, recu } from './aides';
@@ -75,7 +76,7 @@ export interface OptionsMonde {
   /** La date ou le montant RÉELS d'un versement, quand ils diffèrent de l'échéance (par règle). */
   reels?: Readonly<Record<string, { date?: DateCivile; montant?: Centimes }>>;
   /** Des versements en plus (par exemple un paiement en deux fois). */
-  versementsEnPlus?: { versement: Versement; statut: { cle: string; complete: boolean } }[];
+  versementsEnPlus?: { versement: Versement; statut: StatutEcheance }[];
   /** Les dépenses (par défaut : les deux de CP-13). */
   depenses?: readonly Depense[];
   /** Les règles à remplacer ou à ajouter. */

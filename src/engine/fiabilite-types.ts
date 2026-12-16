@@ -11,7 +11,9 @@
 //  - « certain » est une OPTION désactivée par défaut (D-C25 = A) : sans elle, rien ne change et aucun niveau n'est « certain » ;
 //  - le passage d'une date n'est JAMAIS une preuve de paiement ; un fait déjà saisi mais daté après la date du calcul est « prévu », jamais réalisé
 //    (D-C29 = A) ; « réalisé » = reçu ou payé ET daté au plus tard le jour du calcul ;
-//  - le reste libre et le reste prévisionnel ne changent pas (comportement des temps 2A et 2B conservé : option A du 13 décembre 2026).
+//  - le reste libre et le reste prévisionnel ne changent pas (comportement des temps 2A et 2B conservé : option A du 13 décembre 2026) ;
+//  - CORRECTION D-C29 (16 décembre 2026) : un fait DÉCLARÉ payé par anticipation (champ `paiementAnticipe`) n'est « réalisé » qu'après une CONFIRMATION EFFECTIVE ;
+//    le passage de sa date ne suffit pas. Tant qu'elle manque, il est « à confirmer » : exclu de l'argent restant à ce jour (qui devient une borne), listé à part.
 // KOMBIEN calcule, explique, conseille et alerte. L'utilisateur reste toujours libre de décider : aucun avertissement de ce lot ne refuse un geste.
 
 import type { NatureMontant } from './budgets-types.ts';
@@ -87,6 +89,24 @@ export interface FaitDatePlusTard {
   montant: Centimes;
 }
 
+/**
+ * Pourquoi un fait déclaré payé par anticipation n'est pas encore « réalisé » (correction D-C29). Dans l'ordre où la règle les examine :
+ *  - `modifie-depuis-la-confirmation` : le montant ou la date du fait n'est plus celui de la confirmation (réexamen : la confirmation tombe) ;
+ *  - `non-confirme` : aucune confirmation effective n'a été faite ;
+ *  - `confirmation-avant-la-date` : la confirmation date d'AVANT le jour du paiement (jamais avant) ;
+ *  - `confirmation-apres-le-calcul` : la confirmation date d'APRÈS la date du calcul (pas encore effective à cette date).
+ */
+export type RaisonAConfirmer = 'non-confirme' | 'confirmation-avant-la-date' | 'confirmation-apres-le-calcul' | 'modifie-depuis-la-confirmation';
+
+/** « Déjà saisi, déclaré payé par anticipation, À CONFIRMER » : daté au plus tard le jour du calcul, mais jamais considéré comme réalisé (D-C29, précision du 16 décembre 2026). */
+export interface FaitAConfirmer {
+  id: string;
+  nature: FaitDatePlusTard['nature'];
+  date: DateCivile;
+  montant: Centimes;
+  raison: RaisonAConfirmer;
+}
+
 /** Les faits connus de la période, toujours montrés (« un fait est montré même quand le reste libre ne l'est pas »). */
 export interface FaitsConnus {
   revenus: Centimes;
@@ -96,9 +116,12 @@ export interface FaitsConnus {
   depenses: Centimes;
 }
 
-/** Un avertissement de ce lot : une question ou une information, jamais un refus. A5 : dépense datée après la date du calcul ; A8 : « à jour » sans aucune dépense. */
+/**
+ * Un avertissement de ce lot : une question ou une information, jamais un refus. A5 : dépense datée après la date du calcul ; A8 : « à jour » sans aucune dépense ;
+ * A9 (correction D-C29, numéro à confirmer par le propriétaire) : un paiement déclaré par anticipation attend sa confirmation.
+ */
 export interface AvertissementFiabilite {
-  code: 'A5' | 'A8';
+  code: 'A5' | 'A8' | 'A9';
   periode: DateCivile;
   message: string;
   donnees: Record<string, string | number | boolean | null>;
@@ -123,6 +146,12 @@ export interface TermesTroisMontants {
   chargesAVenir: Centimes;
   epargneAVenir: Centimes;
   dejaSaisiDatePlusTard: Centimes;
+  /**
+   * Correction D-C29 : net signé des faits déclarés payés par anticipation et À CONFIRMER (datés au plus tard le jour du calcul, jamais réalisés). Présent
+   * SEULEMENT s'il existe au moins un tel fait (sans marqueur, le résultat est strictement celui d'avant la correction). La chaîne devient :
+   * argent restant + revenus à venir − charges à venir − épargne à venir + déjà saisi daté plus tard + déjà saisi à confirmer = reste prévisionnel.
+   */
+  dejaSaisiAConfirmer?: Centimes;
   budgetsRestants: Centimes;
   juste: boolean;
 }
@@ -150,6 +179,8 @@ export interface TroisMontants {
   /** Les échéances dont la date nominale est PASSÉE et pour lesquelles aucun versement n'est saisi : « attendues », jamais « payées » (le passage d'une date n'est pas une preuve). */
   echeancesPasseesNonConfirmees: string[];
   faitsDatesPlusTard: FaitDatePlusTard[];
+  /** Correction D-C29 : les faits déclarés payés par anticipation qui attendent une confirmation effective. Présent SEULEMENT s'il y en a au moins un. */
+  faitsAConfirmer?: FaitAConfirmer[];
   avecReport: TroisMontantsAvecReport | null;
 }
 

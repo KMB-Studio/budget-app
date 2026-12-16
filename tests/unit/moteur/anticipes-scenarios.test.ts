@@ -16,6 +16,7 @@ import {
   LE_23,
   LE_24,
   monde,
+  type OptionsMonde,
   PAYES_AU_22,
   SANS_CONFIRMATION,
   sansFiabilite,
@@ -370,14 +371,13 @@ describe('D-C29 — une rentrée (prime de 100,00 € le 18 janvier) déclarée 
 });
 
 describe('D-C29 — un remboursement déclaré reçu par anticipation (50,00 € le 20 janvier, d\'une dépense de 80,00 € le 10)', () => {
-  const faits = (paiementAnticipe: PaiementAnticipe | undefined, montant = E('50,00')) =>
-    ({
-      depenses: [...monde().b.depenses!, depense('optique', '2027-01-10', E('80,00'), 'cadeaux')],
-      supplementB: {
-        ...AVEC_DEPENSES_A_JOUR,
-        remboursements: [rembourse('rb1', LE_20, montant, 'optique', paiementAnticipe === undefined ? {} : { paiementAnticipe })],
-      },
-    }) as const;
+  const faits = (paiementAnticipe: PaiementAnticipe | undefined, montant = E('50,00')): OptionsMonde => ({
+    depenses: [...monde().b.depenses!, depense('optique', '2027-01-10', E('80,00'), 'cadeaux')],
+    supplementB: {
+      ...AVEC_DEPENSES_A_JOUR,
+      remboursements: [rembourse('rb1', LE_20, montant, 'optique', paiementAnticipe === undefined ? {} : { paiementAnticipe })],
+    },
+  });
 
   it('sans confirmation : « au moins » 1 690,02 € (1 770,02 − 80,00) ; chaîne 1 690,02 − 412,70 − 200,00 + 50,00 = 1 127,32 €', () => {
     const t = troisAu(LE_22, faits(SANS_CONFIRMATION));
