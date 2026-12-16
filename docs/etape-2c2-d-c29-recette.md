@@ -1,6 +1,6 @@
 # Correction D-C29 : fiche de relecture (paiement déclaré par anticipation, confirmation effective)
 
-**À lire en premier pour toute reprise de cette correction, y compris par Codex.** Pull request **séparée** du lot 2C-2, **NON fusionnée** : le propriétaire la relit et la fusionne. Le lot 2C-2 **reste ouvert** jusqu'à sa validation. **Lot 2C-3 non autorisé. Aucun raccordement du moteur, aucun écran, aucune OCR, 0 € de frais.** Les six points de vigilance obligatoires avant tout raccordement restent en vigueur (aucun n'est levé).
+**À lire en premier pour toute reprise de cette correction, y compris par Codex.** **A9 et les six choix de la section 5 sont VALIDÉS par le propriétaire (16 décembre 2026, 11 h 45 UTC). Deux anomalies découvertes avant la fusion (section 10) seront corrigées dans une PULL REQUEST SÉPARÉE, non programmée à ce jour : le lot 2C-2 reste ouvert jusqu'à leur résolution.** Pull request **séparée** du lot 2C-2, **NON fusionnée** : le propriétaire la relit et la fusionne. Le lot 2C-2 **reste ouvert** jusqu'à sa validation. **Lot 2C-3 non autorisé. Aucun raccordement du moteur, aucun écran, aucune OCR, 0 € de frais.** Les six points de vigilance obligatoires avant tout raccordement restent en vigueur (aucun n'est levé).
 
 > **KOMBIEN calcule, explique, conseille et alerte. L'utilisateur reste toujours libre de décider.** Aucun avertissement de cette correction ne refuse un geste.
 
@@ -69,9 +69,9 @@ Sans date de calcul, « prévu » et « après le calcul » ne sont pas décidab
 - **Mutations du moteur : 12 défauts introduits dans `fiabilite.ts`, 12 détectés** (passage de date = confirmation ; confirmation avant la date acceptée ; confirmation après le calcul acceptée ; réexamen oublié pour le montant ; pour la date ; direction inversée ; terme oublié ; condition « certain » ignorée ; fusion des versements de même date ; fait « prévu » ignoré ; A9 oublié ; marqueur compté comme réalisé), de 6 à 31 échecs chacun ; source restaurée à l'identique.
 - **Défauts volontaires** : 22 sur 22 détectés (appliqués au résultat du moteur) ; sur 600 situations saines, aucun problème.
 
-## 5. Choix de ma part, à confirmer par le propriétaire
+## 5. Choix de ma part (VALIDÉS par le propriétaire le 16 décembre 2026, 11 h 45 UTC, dont le numéro A9)
 
-1. **Numéro d'avertissement A9** : proposé, pas encore validé (A1 à A8 existent dans les règles et les scénarios ; A7, l'avertissement de provision insuffisante, n'est pas encore programmé). Le numéro ne change aucun calcul : il se renomme sans toucher au moteur.
+1. **Numéro d'avertissement A9** : **validé** (A1 à A8 existent dans les règles et les scénarios ; A7, l'avertissement de provision insuffisante, n'est pas encore programmé). Le numéro ne change aucun calcul : il se renomme sans toucher au moteur.
 2. **Le marqueur est posé par l'application** (étape 3), faute d'horloge et de date de saisie dans le moteur ; **anciennes données non marquables rétroactivement** (le moteur ne devine jamais), donc inchangées.
 3. **Confirmation avec instantané** (montant et date du fait au moment de la confirmation) : c'est ce qui permet le réexamen exigé (précision n°4) sans stocker d'état dérivé.
 4. **`faiteLe` est un jour local** (AAAA-MM-JJ), comparé aux dates du fait et du calcul : confirmer **le jour du paiement** est autorisé.
@@ -80,7 +80,7 @@ Sans date de calcul, « prévu » et « après le calcul » ne sont pas décidab
 
 ## 6. Limites et réserves (aucune levée)
 
-1. **L'argent restant des périodes SUIVANTES n'hérite pas** d'un fait « à confirmer » d'une période ancienne (c'est déjà le cas des échéances passées non confirmées : voir la section 7 bis de `docs/etape-2c2-recette.md`) ; seul le niveau « certain » du total se propage. **La phrase « le fait reste à confirmer dans les périodes suivantes » de l'étude de conséquences du 15 décembre 2026 est INEXACTE sur ce point** (document hors dépôt : `consequences-confirmation-paiement-anticipe.md`) ; le comportement ci-dessus est celui qui est testé (groupe « les périodes »). Test : le fait reste listé dans sa période, le report, le reste libre et le déficit des mois suivants sont **ceux du calcul sans marqueur**.
+1. **L'argent restant des périodes SUIVANTES n'hérite pas** d'un fait « à confirmer » d'une période ancienne (c'est déjà le cas des échéances passées non confirmées : voir la section 7 bis de `docs/etape-2c2-recette.md`) ; seul le niveau « certain » du total se propage. **La phrase « le fait reste à confirmer dans les périodes suivantes » de l'étude de conséquences du 15 décembre 2026 est INEXACTE sur ce point** (document hors dépôt : `consequences-confirmation-paiement-anticipe.md`) ; le comportement ci-dessus est celui qui est testé (groupe « les périodes »). Test : le fait reste listé dans sa période, le report, le reste libre et le déficit des mois suivants sont **ceux du calcul sans marqueur**. **Précision du 16 décembre 2026 : cette limite a une conséquence réelle sur « argent restant + report » (anomalie A-2, section 10).**
 2. **Une confirmation de « dépenses à jour » ne confirme JAMAIS un paiement anticipé** : ce sont deux gestes distincts.
 3. **Rien n'est affiché** : aucun écran. Quand l'étape 3 posera `paiementAnticipe`, elle devra proposer un geste de confirmation **distinct pour chaque fait**, ne **jamais** écrire « disponible », « en banque » ni « Il vous reste − X », ne montrer **aucune borne comme un montant**, et passer chaque écran par la grille en huit points.
 4. **Réserve du lot 2C-2 inchangée** (excédent d'un « ne pas reporter » devenu « à vérifier » avec l'option `niveauCertain` : réexamen **obligatoire** au lot 2C-6, ne pas modifier avant) ; l'option `niveauCertain` reste **désactivée par défaut**.
@@ -111,4 +111,44 @@ Mesures sur **Node, pas sur un téléphone** (médianes de 3 passes de 7 mesures
 - **Défauts volontaires : 22 sur 22 détectés ; mutations du moteur : 12 sur 12 détectées** (section 4).
 - **Performances** : aucun recul significatif (section 7) ; mesure sur téléphone **non refaite**.
 - **Aucune dépendance, aucun script, aucun workflow, aucune sauvegarde, aucune protection modifiés** : seuls `src/engine/` (types, budgets-types, fiabilite-types, fiabilite), `tests/unit/moteur/` et les documents sont touchés.
-- **Reste au propriétaire** : relire la pull request, **confirmer le numéro A9** et les choix de la section 5, la fusionner s'il est d'accord, puis **valider ou non la correction** pour clore le lot 2C-2. **Aucun autre lot n'est autorisé.**
+- **Reste au propriétaire** : fusionner la pull request s'il est d'accord (A9 et les choix de la section 5 sont validés), puis décider de la **correction des deux anomalies de la section 10** (PR séparée, aucune programmation sans son autorisation). **Aucun autre lot n'est autorisé.**
+
+## 10. Anomalies découvertes avant la fusion (16 décembre 2026) : correction dans une PULL REQUEST SÉPARÉE, NON programmée
+
+**Décision du propriétaire (16 décembre 2026, 11 h 45 UTC)** : il valide A9 et les six choix de la section 5, retient une **pull request séparée** pour les deux anomalies ci-dessous, demande que **le lot 2C-2 reste ouvert jusqu'à leur résolution**, et exige : **1 412 tests existants conservés, tests avant programmation, aucune nouvelle programmation sans son autorisation**. Le programme de correction est **préparé** (document hors dépôt : `temps-2c/lot-2c-2/d-c29/programme-correction-anomalies.md`), **non validé, non programmé**. Les scripts qui ont produit les chiffres ci-dessous (données inventées, CP-13) sont hors dépôt : `temps-2c/lot-2c-2/d-c29/verifications/` (à lancer avec `npx vite-node`, sans rien modifier). **Toute reprise doit lire cette section avant de toucher à `etatDuFait` ou à `avecReport`.**
+
+### A-1 : une modification qui change la réalité financière d'un fait ne fait pas tomber sa confirmation
+
+Le moteur compare **seulement le montant et la date** du fait à l'instantané de la confirmation (`etatDuFait`). Résultats exécutés (CP-13, confirmation valide, calcul à la date utile) :
+
+| Fait | Modification | Résultat actuel |
+|---|---|---|
+| Versement (assurance 95,00 € du 22 janvier) | montant ou date | la confirmation tombe (`modifie-depuis-la-confirmation`) : **correct** |
+| Versement | **rattaché ensuite à l'échéance du salaire (revenu)**, mêmes montant et date | **ne tombe PAS** : argent restant « au plus » 1 960,02 € au lieu de 1 770,02 € « exact » ; les 95,00 € sont comptés comme reçus |
+| Versement sans échéance | **nature « charge » changée en « revenu »** | **ne tombe PAS** : l'argent restant passe de « partiel » (sans valeur) à « au plus » 1 960,02 € |
+| Déplacement budget → épargne (40,00 €) | **sens inversé** (épargne → budget), mêmes montant et date | **ne tombe PAS** : argent restant « exact » 1 730,02 € → 1 810,02 € |
+| Déplacement | autre budget source ; rattachement à l'échéance d'épargne prévue | ne tombe pas ; argent restant inchangé (l'épargne à venir passe de 200,00 € à 170,00 €) : **à décider** (point D-C30 du programme) |
+| Dépense | catégorie, ventilation à total égal, libellé | ne tombe pas, argent restant inchangé : **correct** (le paiement est le même) |
+| Dépense, rentrée, remboursement, déplacement | montant ou date | tombe : **correct** |
+| Remboursement | lien vers une autre dépense | ne tombe pas, argent restant inchangé : **correct** |
+| Dépense, déplacement, remboursement | corbeille ou annulation | le fait sort des calculs (pas d'A9) ; sa confirmation revient avec lui s'il est restauré avec les mêmes montant et date |
+
+**Écart avec la précision n°4 du propriétaire** (« toute modification qui touche la validité d'une confirmation la fait réexaminer ») : une modification de la **nature**, du **sens** ou du **rattachement à une échéance d'une autre nature** change la réalité financière du fait sans toucher ni son montant ni sa date. **Aucune correction n'est faite** dans cette pull request.
+
+### A-2 : « argent restant + report » n'a pas de fiabilité propre
+
+`trois.avecReport.argentRestant` vaut l'argent restant de la période **plus** le report entrant (le reste libre des périodes précédentes). Ce nombre **n'a ni état, ni niveau, ni sens** : il est présenté à côté de l'argent restant de la période, qui peut être « certain » (option `niveauCertain`). Exemple exécuté (assurance de janvier non confirmée, février entièrement payé, calcul le 1ᵉʳ mars, option activée) :
+
+| | Sans marqueur | Assurance non confirmée |
+|---|---|---|
+| Février, argent restant (flux de février + budgets cumulés) | 2 092,32 € certain | 2 092,32 € certain |
+| Report de janvier | 297,32 € « sûr » | 297,32 € « non confirmé » (correct) |
+| Février, total avec report | 619,64 € certain | 619,64 € probable (correct) |
+| **Février, argent restant + report** | **2 389,64 €** | **2 389,64 €, sans aucune étiquette propre** |
+
+Le report (reste libre de janvier) compte déjà l'assurance comme dépensée : si elle ne l'est pas, l'argent restant réel est de 2 484,64 €. La valeur 2 389,64 € est donc une **borne basse** (« au moins ») pour une sortie à confirmer, **sens inverse** de la borne haute de l'argent restant de janvier. **Le même écart existe déjà pour une échéance passée non saisie** (vérifié : mêmes chiffres, lot 2C-2 fusionné, PR n°29) : il ne vient pas de cette correction, qui ne le règle pas. Les trois montants principaux (total avec report, reste libre, reste prévisionnel) ne sont **jamais** faussement fiables : seul ce nombre dérivé l'est.
+
+### Ce qui reste vrai (vérifié le 16 décembre 2026)
+- Le fait ancien reste **listé et confirmable** dans sa période d'origine (id, date, montant, raison), même après plusieurs changements de période ; l'application doit lire cette liste sur **toutes** les périodes. Confirmé le 10 février (calcul le 1ᵉʳ mars) : résultat **identique** au cas sans marqueur. Calcul le 5 février : `confirmation-apres-le-calcul`.
+- Le report issu d'une période avec un fait à confirmer reste « non confirmé » (jamais « sûr »).
+- **Les 1 412 tests existants ne sont jamais modifiés ; `non-regression-references.json` n'est jamais régénéré.**

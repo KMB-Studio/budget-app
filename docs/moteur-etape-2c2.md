@@ -75,6 +75,10 @@ Détail et raisons : `docs/etape-2c2-recette.md`, section 3.
 6. **Deux tests ajoutés après le code** (« un mois certain dont le reste libre porte de l'argent non confirmé garde cette part non confirmée » ; « DIFFICULTÉ SIGNALÉE ») : écart à la méthode, validé dans son principe par le propriétaire le 15 décembre 2026. **Ne jamais changer leurs chiffres sans lui.**
 7. **Option désactivée par défaut** : l'activer avant le raccordement demande une **décision écrite** du propriétaire. **Mesure sur téléphone du lot 2C-2 non refaite** (le temps du moteur n'a pas reculé sur la machine de développement).
 
+8. **Anomalie A-1 de la correction D-C29 (16 décembre 2026, non corrigée, PR séparée prévue)** : une confirmation ne tombe que pour une modification du **montant** ou de la **date** ; un changement de **nature**, de **sens** (déplacement) ou de **rattachement à une échéance d'une autre nature** (versement) la laisse valide alors que la réalité financière change. Détail et chiffres : `docs/etape-2c2-d-c29-recette.md`, section 10.
+9. **Anomalie A-2 (16 décembre 2026, non corrigée, PR séparée prévue)** : `trois.avecReport.argentRestant` n'a **aucune fiabilité propre** (il contient le report, qui compte déjà un fait « à confirmer » ou une échéance passée non saisie comme dépensé). **Ne jamais l'afficher seul ni sous l'étiquette « certain » de l'argent restant.** Même section 10.
+10. **Le lot 2C-2 reste ouvert jusqu'à la résolution de A-1 et A-2** (propriétaire, 16 décembre 2026, 11 h 45 UTC). Aucune programmation sans son autorisation.
+
 ## Prérequis de l'étape 3 et réserves
 
 **Rien n'est affiché** : aucun écran. Quand l'application montrera ces montants, elle devra : ne **jamais** écrire « disponible », « en banque » ni « Il vous reste − X » ; ne montrer **aucune borne comme un montant** ; dire qu'un fait daté plus tard est « prévu » ; faire passer chaque écran par la grille en huit points. **Les six points de vigilance obligatoires avant tout raccordement restent en vigueur (aucun n'est levé)**, ainsi que les réserves du lot 2C-1 (limite mémoire provisoire, seuils de fluidité, rang des déclarations à l'étape 3, R24 et L8 au lot 2C-6).
