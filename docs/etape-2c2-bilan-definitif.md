@@ -1,12 +1,12 @@
 # KOMBIEN : bilan définitif du lot 2C-2 (16 décembre 2026)
 
-**À lire en cinq minutes.** Documents seulement. **Ce bilan ne clôt pas le lot : c'est à toi de le clore, si tu l'acceptes** (comme pour les lots précédents). Rien n'est programmé, **aucune fusion de ma part**, lot 2C-3 non autorisé, aucun raccordement du moteur, 0 € de frais supplémentaires.
+**À lire en cinq minutes.** Documents seulement. **Ce bilan a été VALIDÉ et le lot 2C-2 a été CLOS OFFICIELLEMENT par le propriétaire le 16 décembre 2026 (19 h 01 UTC), avec l'intégralité de ses réserves : voir la section 12 ; le texte des sections 1 à 11 est celui présenté avant cette clôture.** Rien n'est programmé, **aucune fusion de ma part**, lot 2C-3 non autorisé, aucun raccordement du moteur, 0 € de frais supplémentaires.
 
 > KOMBIEN calcule, explique, conseille et alerte. L'utilisateur reste toujours libre de décider.
 
 ## 1. En une phrase
 
-Le lot 2C-2 (fiabilité des montants, bornes « au plus / au moins », trois montants, faits datés plus tard) est **programmé, fusionné en trois pull requests (n°29, n°30, n°31), prouvé, et `main` est vert avec 1 588 tests sur 1 588**. Il te reste à **clore le lot**, à **valider textuellement trois variantes de texte** avant tout affichage, et à **décider de la suite** (lot 2C-3 : non autorisé).
+Le lot 2C-2 (fiabilité des montants, bornes « au plus / au moins », trois montants, faits datés plus tard) est **programmé, fusionné en trois pull requests (n°29, n°30, n°31), prouvé, et `main` est vert avec 1 588 tests sur 1 588**. Le lot a été **clos officiellement** le 16 décembre 2026 (19 h 01 UTC) ; il reste à **valider textuellement trois variantes de texte** à l'étape 3, avant tout affichage, et à **décider de la suite** (lot 2C-3 : non autorisé).
 
 ## 2. État vérifié de `main` (16 décembre 2026, 18 h 45 UTC)
 
@@ -119,3 +119,14 @@ Comptes et soldes d'épargne (2C-3), provisions et prévisions (2C-4), bilans (2
 ## 11. Pour clore le lot
 
 Dis-moi : (a) **tu clos le lot 2C-2** (ou ce qui manque) ; (b) **les trois variantes d'A9** : tu les valides telles quelles, tu les corriges, ou tu attends l'étape 3 ; (c) **si tu veux que les obligations de l'étape 3** (fiche, 12.5) **soient reprises telles quelles dans le futur cahier de l'étape 3**. **Aucune de ces réponses n'est nécessaire pour la transition vers Codex.** Le lot 2C-3 ne commence jamais sans ton autorisation explicite.
+
+## 12. Clôture officielle (16 décembre 2026, 19 h 01 UTC)
+
+Le propriétaire a **validé la V1.49 et ce bilan définitif** et a **clos officiellement le lot 2C-2 avec l'intégralité de ses réserves** (réserves A et B de la section 8, six points de vigilance, limites écrites : rien n'est levé). Ses précisions :
+
+1. **Les variantes textuelles d'A9** (rentrée, remboursement, déplacement) **seront validées à l'étape 3, avant affichage** : la réserve du 16 décembre 2026 (18 h 18 UTC) est **reportée à l'étape 3, elle n'est pas levée**.
+2. **Toutes les obligations de la section 12.5** de `docs/etape-2c2-d-c29-recette.md` **devront être reprises dans le futur cahier de l'étape 3**.
+3. **L'archive des preuves hors dépôt a été ouverte et ses empreintes internes SHA-256 vérifiées par ChatGPT : aucune différence détectée.** L'empreinte SHA-256 **externe** de l'archive est fournie dans le fichier `.sha256` voisin de l'archive (`/mnt/project-files/kombien/archives/`).
+4. **Suite annoncée, non commencée** : le propriétaire transmettra les dernières orientations du produit (complément du cahier des charges) puis la passation définitive à Codex (notamment `AGENTS.md`).
+
+**Aucune nouvelle programmation. Lot 2C-3 non autorisé. Aucun raccordement du moteur. 0 € de frais supplémentaires. Aucune fusion de ma part** (la pull request n°32, documents seulement, est à relire et à fusionner par le propriétaire).
