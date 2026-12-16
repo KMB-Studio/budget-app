@@ -284,7 +284,7 @@ describe('D-C33 — les défauts sur « argent restant + report » sont tous dé
   it('défaut 14 : la propagation d\'une période précédente est oubliée (une borne devient « exact »)', () => {
     const r = defautMois((_cas, t) => {
       const a = t.avecReport?.argentRestantFiable;
-      if (a === undefined || a.etat === 'exact' || a.etat === 'partiel') {
+      if (a === undefined || a === null || a.etat === 'exact' || a.etat === 'partiel') {
         return false;
       }
       t.avecReport!.argentRestantFiable = { ...a, etat: 'exact', sens: 'aucun', niveau: 'probable' };
@@ -296,7 +296,7 @@ describe('D-C33 — les défauts sur « argent restant + report » sont tous dé
   it('défaut 15 : le sens d\'un fait d\'une période antérieure n\'est pas inversé (« au moins » devient « au plus »)', () => {
     const r = defautMois((_cas, t) => {
       const a = t.avecReport?.argentRestantFiable;
-      if (a === undefined || a.etat !== 'au-moins') {
+      if (a === undefined || a === null || a.etat !== 'au-moins') {
         return false;
       }
       t.avecReport!.argentRestantFiable = { ...a, etat: 'au-plus', sens: 'bas' };
@@ -308,10 +308,10 @@ describe('D-C33 — les défauts sur « argent restant + report » sont tous dé
   it('défaut 16 : un calcul partiel porte une valeur (le milieu des deux bornes, par exemple)', () => {
     const r = defautMois((_cas, t) => {
       const a = t.avecReport?.argentRestantFiable;
-      if (a === undefined || a.etat !== 'partiel') {
+      if (a === undefined || a === null || a.etat !== 'partiel') {
         return false;
       }
-      t.avecReport!.argentRestantFiable = { ...a, valeur: t.avecReport!.argentRestant };
+      t.avecReport!.argentRestantFiable = { ...a, valeur: t.avecReport!.argentRestant ?? 0 };
       return true;
     });
     expect(r.nonDetectes).toEqual([]);
@@ -320,7 +320,7 @@ describe('D-C33 — les défauts sur « argent restant + report » sont tous dé
   it('défaut 17 : « argent restant + report » est « certain » alors qu\'un report existe', () => {
     const r = defautMois((_cas, t) => {
       const a = t.avecReport?.argentRestantFiable;
-      if (a === undefined) {
+      if (a === undefined || a === null) {
         return false;
       }
       t.avecReport!.argentRestantFiable = { ...a, niveau: 'certain' };
@@ -332,7 +332,7 @@ describe('D-C33 — les défauts sur « argent restant + report » sont tous dé
   it('défaut 18 : la valeur est décalée d\'un centime', () => {
     const r = defautMois((_cas, t) => {
       const a = t.avecReport?.argentRestantFiable;
-      if (a === undefined || a.valeur === null) {
+      if (a === undefined || a === null || a.valeur === null) {
         return false;
       }
       t.avecReport!.argentRestantFiable = { ...a, valeur: a.valeur + 1 };
@@ -344,7 +344,7 @@ describe('D-C33 — les défauts sur « argent restant + report » sont tous dé
   it('défaut 19 : un calcul partiel perd la raison « sens-opposes »', () => {
     const r = defautMois((_cas, t) => {
       const a = t.avecReport?.argentRestantFiable;
-      if (a === undefined || a.etat !== 'partiel') {
+      if (a === undefined || a === null || a.etat !== 'partiel') {
         return false;
       }
       t.avecReport!.argentRestantFiable = { ...a, raisons: [] };
@@ -356,7 +356,7 @@ describe('D-C33 — les défauts sur « argent restant + report » sont tous dé
   it('défaut 20 : une borne reçoit une raison de calcul partiel', () => {
     const r = defautMois((_cas, t) => {
       const a = t.avecReport?.argentRestantFiable;
-      if (a === undefined || a.etat === 'partiel') {
+      if (a === undefined || a === null || a.etat === 'partiel') {
         return false;
       }
       t.avecReport!.argentRestantFiable = { ...a, raisons: ['depenses-non-a-jour'] };

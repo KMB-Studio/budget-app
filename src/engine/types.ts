@@ -109,11 +109,49 @@ export interface ConfirmationPaiement {
   montant: Centimes;
   /** La date du fait au moment de la confirmation (instantané) : si elle change ensuite, la confirmation tombe et le fait est réexaminé. */
   dateDuFait: DateCivile;
+  /**
+   * D-C30 = A, D-C31 = A (16 décembre 2026) : l'EMPREINTE de la réalité du fait au moment de la confirmation (nature, sens, extrémités d'un déplacement), recopiée par
+   * l'application depuis la liste `empreintesAConfirmer` du moteur. FACULTATIVE : une ancienne confirmation (sans empreinte) reste valide sur le montant et la date
+   * (le moteur ne devine jamais) ; toute confirmation produite par l'étape 3 est COMPLÈTE. Si elle diffère de la réalité actuelle, la confirmation tombe.
+   */
+  realite?: RealiteDuFait;
+  /**
+   * D-C34 = A (16 décembre 2026) : le numéro de révision financière du fait au moment de la confirmation (copie de `PaiementAnticipe.revisionFinanciere`).
+   * FACULTATIF (absent = 0). S'il diffère du numéro actuel du fait, la confirmation tombe, même si le fait a été remis à ses valeurs initiales.
+   */
+  revisionFinanciere?: number;
+}
+
+/** Une extrémité d'un déplacement dans une empreinte (la même forme que `ExtremiteDeplacement` du temps 2B-2 : genre ET identifiant du budget). */
+export type ExtremiteDeRealite = { genre: 'reste-libre' } | { genre: 'budget'; budgetId: string } | { genre: 'epargne' };
+
+/** La nature d'un fait dans une empreinte (revenu, charge, crédit, épargne : celle de la ligne ; les autres : le genre de fait). */
+export type NatureDuFait = 'revenu' | 'charge' | 'credit' | 'epargne' | 'depense' | 'rentree' | 'remboursement' | 'deplacement';
+
+/**
+ * D-C30 = A (16 décembre 2026) : la RÉALITÉ FINANCIÈRE d'un fait déclaré payé par anticipation, c'est-à-dire ce que la confirmation de l'utilisateur affirme :
+ * sa nature, son sens (entrée ou sortie d'argent) et, pour un déplacement, le genre ET l'identifiant de sa source et de sa destination. Le montant et la date
+ * sont déjà l'instantané de la confirmation. Le libellé, la personne, la catégorie, la ventilation à total égal, le lien d'un remboursement, le rattachement d'un
+ * déplacement à une échéance d'épargne et le rattachement d'un versement à une autre échéance DE MÊME NATURE n'en font PAS partie : ils ne font jamais tomber une confirmation.
+ */
+export interface RealiteDuFait {
+  nature: NatureDuFait;
+  sens: 'entree' | 'sortie';
+  /** Seulement pour un déplacement (et obligatoire pour lui). */
+  de?: ExtremiteDeRealite;
+  vers?: ExtremiteDeRealite;
 }
 
 /** Un fait déclaré payé (ou reçu) par anticipation. `confirmation: null` = aucune confirmation effective n'a été faite. */
 export interface PaiementAnticipe {
   confirmation: ConfirmationPaiement | null;
+  /**
+   * D-C34 = A (16 décembre 2026) : le NUMÉRO DE RÉVISION FINANCIÈRE courant du fait, posé par l'APPLICATION (entier ≥ 1 ; absent = 0). Nom volontairement différent de
+   * `revision` (le compteur général du stockage, qui monte à chaque modification, libellé compris). Il augmente de 1 à chaque enregistrement qui change la RÉALITÉ financière
+   * du fait (montant, date, nature, sens, extrémités) et jamais pour un libellé ou une modification descriptive. Une confirmation n'est valide que si le numéro qu'elle a
+   * recopié est égal à celui-ci. Le moteur compare ; il ne peut pas deviner une modification que l'application n'a pas comptée.
+   */
+  revisionFinanciere?: number;
 }
 
 /**

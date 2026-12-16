@@ -310,7 +310,7 @@ export function verifierMois(cas: CasMois, resultat: ResultatFiabilite): string[
   const erreurs: string[] = [];
   const attendu = referenceMois(cas);
   const a = troisDuMois(resultat, cas.mois).avecReport?.argentRestantFiable;
-  if (a === undefined) {
+  if (a === undefined || a === null) {
     return ['argentRestantFiable absent'];
   }
   if (a.etat !== attendu.etat) {

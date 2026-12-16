@@ -15,10 +15,14 @@
 //    EFFECTIVE (le jour du paiement ou après, jamais avant, jamais datée après le calcul, jamais périmée par une modification) : le passage de sa date ne suffit pas.
 //    Tant qu'elle manque, il est « à confirmer » : exclu de l'argent restant à ce jour (qui devient une borne), listé à part, jamais « certain ». Sans marqueur, le
 //    résultat est strictement celui d'avant la correction.
+//  - DÉCISIONS D-C30 À D-C34 (16 décembre 2026) : une confirmation tombe aussi quand la RÉALITÉ financière du fait change (nature, sens, extrémités d'un déplacement :
+//    empreinte `realite` recopiée par le geste de confirmation) ou quand son numéro de révision financière (`revisionFinanciere`, posé par l'application) diffère de
+//    celui que la confirmation a recopié ; « argent restant + report » a sa fiabilité propre (`avecReport.argentRestantFiable`). Le moteur COMPARE ; il ne devine jamais
+//    une modification que l'application n'a pas comptée, et une ancienne confirmation (sans empreinte ni numéro) reste valide sur le montant et la date.
 // KOMBIEN calcule, explique, conseille et alerte. L'utilisateur reste toujours libre de décider.
 
 import { calculerBilansAvecBudgets } from './budgets.ts';
-import type { BilanPeriodeBudgets, FaitsBudgets, ResultatBudgets } from './budgets-types.ts';
+import type { BilanPeriodeBudgets, ExtremiteDeplacement, FaitsBudgets, ResultatBudgets } from './budgets-types.ts';
 import { comparerDates, estDateValide, libelleDate, type DateCivile } from './dates.ts';
 import { libelleEuros } from './deplacements.ts';
 import { ErreurMoteur, verifierCentimes } from './erreurs.ts';
@@ -27,6 +31,7 @@ import {
   type AvertissementFiabilite,
   type BilanPeriodeFiabilite,
   type ConditionsCertain,
+  type EmpreinteAConfirmer,
   type EtatMontant,
   type FaitAConfirmer,
   type FaitDatePlusTard,
@@ -43,7 +48,7 @@ import {
 } from './fiabilite-types.ts';
 import { ajouterReport } from './report.ts';
 import type { BilanPeriodeReport, FaitsReport, OptionsReport, ReportPeriode } from './report-types.ts';
-import type { Centimes, FaitsMoteur, Ligne, OptionsCalcul, PaiementAnticipe } from './types.ts';
+import type { Centimes, ExtremiteDeRealite, FaitsMoteur, Ligne, NatureDuFait, NatureRegle, OptionsCalcul, PaiementAnticipe, RealiteDuFait } from './types.ts';
 
 // ───────────────────────────── Un montant et ses bornes (R19.5, R19.6) ─────────────────────────────
 
@@ -252,15 +257,57 @@ type EtatFait = 'realise' | 'prevu' | RaisonAConfirmer;
 
 const estAConfirmer = (etat: EtatFait): etat is RaisonAConfirmer => etat !== 'realise' && etat !== 'prevu';
 
+// ───────────────────────────── La réalité financière d'un fait (D-C30 = A) ─────────────────────────────
+
+/** Les réalités qui ne dépendent que de la nature (constantes : aucun objet n'est construit pour un fait ordinaire). */
+const REALITE_DE_LIGNE: Record<NatureRegle, RealiteDuFait> = {
+  revenu: { nature: 'revenu', sens: 'entree' },
+  charge: { nature: 'charge', sens: 'sortie' },
+  credit: { nature: 'credit', sens: 'sortie' },
+  epargne: { nature: 'epargne', sens: 'sortie' },
+};
+const REALITE_RENTREE: RealiteDuFait = { nature: 'rentree', sens: 'entree' };
+const REALITE_DEPENSE: RealiteDuFait = { nature: 'depense', sens: 'sortie' };
+const REALITE_REMBOURSEMENT: RealiteDuFait = { nature: 'remboursement', sens: 'entree' };
+
+const copieExtremite = (e: ExtremiteDeplacement | ExtremiteDeRealite): ExtremiteDeRealite => (e.genre === 'budget' ? { genre: 'budget', budgetId: e.budgetId } : { genre: e.genre });
+
+/** Un déplacement qui entre dans l'argent restant (apport : l'épargne revient) ou en sort (vers l'épargne) : son sens et ses deux extrémités (genre ET identifiant) en sont la réalité. */
+function realiteDeDeplacement(de: ExtremiteDeplacement, vers: ExtremiteDeplacement, sens: 'entree' | 'sortie'): RealiteDuFait {
+  return { nature: 'deplacement', sens, de: copieExtremite(de), vers: copieExtremite(vers) };
+}
+
+function memeExtremite(x: ExtremiteDeRealite | undefined, y: ExtremiteDeRealite | undefined): boolean {
+  if (x === undefined || y === undefined) {
+    return x === y;
+  }
+  return x.genre === y.genre && (x.genre !== 'budget' || (y.genre === 'budget' && x.budgetId === y.budgetId));
+}
+
+/** Deux réalités sont les mêmes quand la nature, le sens et (pour un déplacement) les deux extrémités sont les mêmes. Rien d'autre n'en fait partie. */
+function memeRealite(a: RealiteDuFait, b: RealiteDuFait): boolean {
+  return a.nature === b.nature && a.sens === b.sens && memeExtremite(a.de, b.de) && memeExtremite(a.vers, b.vers);
+}
+
+const copieRealite = (r: RealiteDuFait): RealiteDuFait => ({
+  nature: r.nature,
+  sens: r.sens,
+  ...(r.de === undefined ? {} : { de: copieExtremite(r.de) }),
+  ...(r.vers === undefined ? {} : { vers: copieExtremite(r.vers) }),
+});
+
 /**
  * L'état d'un fait (le seul endroit où il est décidé). Dans cet ordre :
  *  1. daté après la date du calcul → « prévu » (D-C29 = A), marqueur ou non ;
  *  2. sans marqueur → « réalisé » (anciennes données : rien ne change) ;
- *  3. avec marqueur : aucune confirmation → « à confirmer » ; le montant ou la date a changé depuis la confirmation → RÉEXAMEN, elle tombe ; confirmation
- *     datée avant le jour du paiement → jamais avant ; confirmation datée après la date du calcul → pas encore effective ; sinon « réalisé » (le jour du paiement est autorisé).
+ *  3. avec marqueur : aucune confirmation → « à confirmer » ; le montant ou la date a changé depuis la confirmation → RÉEXAMEN, elle tombe ; la réalité (nature, sens,
+ *     extrémités) n'est plus celle de l'empreinte de la confirmation → elle tombe (D-C30) ; le numéro de révision financière du fait n'est plus celui que la confirmation a
+ *     recopié → elle tombe, même si le fait a été remis à ses valeurs initiales (D-C34) ; confirmation datée avant le jour du paiement → jamais avant ; confirmation datée
+ *     après la date du calcul → pas encore effective ; sinon « réalisé » (le jour du paiement est autorisé).
+ * Une confirmation sans empreinte ni numéro (ancienne donnée, D-C31) n'est comparée que sur le montant et la date (le moteur ne devine jamais : un numéro absent vaut 0).
  * Sans date de calcul, « prévu » et « pas encore effective » ne peuvent pas être décidés : seuls les autres cas comptent.
  */
-function etatDuFait(anticipe: Anticipe | undefined, date: DateCivile, aujourdhui: DateCivile | undefined): EtatFait {
+function etatDuFait(anticipe: Anticipe | undefined, date: DateCivile, aujourdhui: DateCivile | undefined, realite: RealiteDuFait): EtatFait {
   const dateDuFait = anticipe?.date ?? date;
   if (aujourdhui !== undefined && comparerDates(dateDuFait, aujourdhui) > 0) {
     return 'prevu';
@@ -275,6 +322,12 @@ function etatDuFait(anticipe: Anticipe | undefined, date: DateCivile, aujourdhui
   if (confirmation.montant !== anticipe.montant || confirmation.dateDuFait !== anticipe.date) {
     return 'modifie-depuis-la-confirmation';
   }
+  if (confirmation.realite !== undefined && !memeRealite(confirmation.realite, realite)) {
+    return 'realite-modifiee';
+  }
+  if ((confirmation.revisionFinanciere ?? 0) !== (anticipe.marqueur.revisionFinanciere ?? 0)) {
+    return 'revision-modifiee';
+  }
   if (comparerDates(confirmation.faiteLe, anticipe.date) < 0) {
     return 'confirmation-avant-la-date';
   }
@@ -284,15 +337,71 @@ function etatDuFait(anticipe: Anticipe | undefined, date: DateCivile, aujourdhui
   return 'realise';
 }
 
-/** Lit et valide un marqueur : jamais deviné, jamais réparé (un marqueur mal formé est refusé avec une explication). */
+const NATURES_DU_FAIT: readonly NatureDuFait[] = ['revenu', 'charge', 'credit', 'epargne', 'depense', 'rentree', 'remboursement', 'deplacement'];
+
+/** Lit et valide une extrémité d'empreinte : jamais devinée, jamais réparée. */
+function lireExtremite(valeur: unknown, quelle: string, mauvais: (detail: string) => ErreurMoteur): ExtremiteDeRealite {
+  if (valeur === null || typeof valeur !== 'object' || Array.isArray(valeur)) {
+    throw mauvais(`${quelle} de l'empreinte doit être un objet « genre »`);
+  }
+  const e = valeur as Record<string, unknown>;
+  if (e['genre'] === 'reste-libre' || e['genre'] === 'epargne') {
+    return { genre: e['genre'] };
+  }
+  if (e['genre'] === 'budget') {
+    if (typeof e['budgetId'] !== 'string' || e['budgetId'] === '') {
+      throw mauvais(`${quelle} de l'empreinte est un budget : son identifiant est obligatoire`);
+    }
+    return { genre: 'budget', budgetId: e['budgetId'] };
+  }
+  throw mauvais(`${quelle} de l'empreinte a un genre inconnu`);
+}
+
+/** Lit et valide l'empreinte de la réalité d'une confirmation (D-C30, D-C31) : nature connue, sens connu, extrémités seulement pour un déplacement. */
+function lireRealite(valeur: unknown, mauvais: (detail: string) => ErreurMoteur): RealiteDuFait {
+  if (valeur === null || typeof valeur !== 'object' || Array.isArray(valeur)) {
+    throw mauvais('l\'empreinte de la réalité doit être un objet (nature, sens)');
+  }
+  const r = valeur as Record<string, unknown>;
+  const nature = NATURES_DU_FAIT.find((n) => n === r['nature']);
+  if (nature === undefined) {
+    throw mauvais('la nature de l\'empreinte est inconnue');
+  }
+  if (r['sens'] !== 'entree' && r['sens'] !== 'sortie') {
+    throw mauvais('le sens de l\'empreinte doit être « entree » ou « sortie »');
+  }
+  if (nature !== 'deplacement') {
+    if (r['de'] !== undefined || r['vers'] !== undefined) {
+      throw mauvais('seule l\'empreinte d\'un déplacement a une source et une destination');
+    }
+    return { nature, sens: r['sens'] };
+  }
+  return { nature, sens: r['sens'], de: lireExtremite(r['de'], 'la source', mauvais), vers: lireExtremite(r['vers'], 'la destination', mauvais) };
+}
+
+/** Le numéro de révision financière (D-C34) : un entier d'au moins 1 s'il est présent (absent = 0). Jamais deviné, jamais réparé. */
+function lireRevision(valeur: unknown, quel: string, mauvais: (detail: string) => ErreurMoteur): number | undefined {
+  if (valeur === undefined) {
+    return undefined;
+  }
+  if (typeof valeur !== 'number' || !Number.isSafeInteger(valeur) || valeur < 1) {
+    throw mauvais(`${quel} doit être un entier d'au moins 1 (ou absent)`);
+  }
+  return valeur;
+}
+
+/** Lit et valide un marqueur : jamais deviné, jamais réparé (un marqueur mal formé est refusé avec une explication). Renvoie une COPIE assainie. */
 function lirePaiementAnticipe(valeur: unknown, contexte: string): PaiementAnticipe {
   const mauvais = (detail: string): ErreurMoteur => new ErreurMoteur(`${contexte} : le paiement anticipé est mal formé (${detail}).`);
   if (valeur === null || typeof valeur !== 'object' || Array.isArray(valeur)) {
     throw mauvais('un objet avec une « confirmation » est attendu');
   }
-  const confirmation = (valeur as Record<string, unknown>)['confirmation'];
+  const marqueur = valeur as Record<string, unknown>;
+  const revisionDuFait = lireRevision(marqueur['revisionFinanciere'], 'le numéro de révision financière du fait', mauvais);
+  const numeroDuFait = revisionDuFait === undefined ? {} : { revisionFinanciere: revisionDuFait };
+  const confirmation = marqueur['confirmation'];
   if (confirmation === null) {
-    return { confirmation: null };
+    return { ...numeroDuFait, confirmation: null };
   }
   if (confirmation === undefined || typeof confirmation !== 'object' || Array.isArray(confirmation)) {
     throw mauvais('la « confirmation » doit être nulle (pas encore confirmé) ou un objet');
@@ -308,7 +417,18 @@ function lirePaiementAnticipe(valeur: unknown, contexte: string): PaiementAntici
   if ((c['montant'] as number) < 0) {
     throw mauvais('le montant confirmé ne peut pas être négatif');
   }
-  return { confirmation: { faiteLe: c['faiteLe'], montant: c['montant'] as number, dateDuFait: c['dateDuFait'] } };
+  const realite = c['realite'] === undefined ? undefined : lireRealite(c['realite'], mauvais);
+  const revisionConfirmee = lireRevision(c['revisionFinanciere'], 'le numéro de révision financière de la confirmation', mauvais);
+  return {
+    ...numeroDuFait,
+    confirmation: {
+      faiteLe: c['faiteLe'],
+      montant: c['montant'] as number,
+      dateDuFait: c['dateDuFait'],
+      ...(realite === undefined ? {} : { realite }),
+      ...(revisionConfirmee === undefined ? {} : { revisionFinanciere: revisionConfirmee }),
+    },
+  };
 }
 
 // ───────────────────────────── Les trois montants (R18, D-C26, D-C29) ─────────────────────────────
@@ -442,6 +562,12 @@ interface Flux {
   date: DateCivile;
   montant: Centimes;
   etat: EtatFait;
+  /** La réalité ACTUELLE du fait (nature, sens, extrémités) : comparée à l'empreinte de sa confirmation (D-C30) et donnée à l'étape 3 pour la nouvelle confirmation. */
+  realite: RealiteDuFait;
+  /** Le numéro de révision financière courant du fait (D-C34) ; absent quand le fait n'en a pas. */
+  revisionFinanciere?: number;
+  /** Le jour de la confirmation (pour le texte de la raison « confirmation-apres-le-calcul »). */
+  confirmeLe?: DateCivile;
 }
 
 interface FluxPeriode {
@@ -462,15 +588,27 @@ function fluxDeLaPeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | un
   if (aujourdhui === undefined && !faits.avecMarqueurs) {
     return resultat;
   }
-  const ajouter = (id: string, nature: Flux['nature'], signe: 1 | -1, date: DateCivile, montant: Centimes, anticipe: Anticipe | undefined): void => {
+  const ajouter = (id: string, nature: Flux['nature'], signe: 1 | -1, date: DateCivile, montant: Centimes, anticipe: Anticipe | undefined, realite: RealiteDuFait): void => {
     if (aujourdhui === undefined && anticipe === undefined) {
       return;
     }
-    const etat = etatDuFait(anticipe, date, aujourdhui);
+    const etat = etatDuFait(anticipe, date, aujourdhui, realite);
     if (etat === 'realise') {
       resultat.realise += signe * montant;
     } else {
-      resultat.autres.push({ id, nature, signe, date, montant, etat });
+      const numero = anticipe?.marqueur.revisionFinanciere;
+      const confirmeLe = anticipe?.marqueur.confirmation?.faiteLe;
+      resultat.autres.push({
+        id,
+        nature,
+        signe,
+        date,
+        montant,
+        etat,
+        realite,
+        ...(numero === undefined ? {} : { revisionFinanciere: numero }),
+        ...(confirmeLe === undefined ? {} : { confirmeLe }),
+      });
     }
   };
   for (const ligne of bilan.lignes) {
@@ -484,14 +622,14 @@ function fluxDeLaPeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | un
       continue;
     }
     for (const m of morceaux) {
-      ajouter(ligne.id, natureDuFait(ligne), ligne.nature === 'revenu' ? 1 : -1, m.date, m.montant, m.anticipe);
+      ajouter(ligne.id, natureDuFait(ligne), ligne.nature === 'revenu' ? 1 : -1, m.date, m.montant, m.anticipe, ligne.origine === 'occasionnelle' ? REALITE_RENTREE : REALITE_DE_LIGNE[ligne.nature]);
     }
   }
   for (const d of bilan.budgets.depenses) {
-    ajouter(d.reference, 'depense', -1, d.dateReelle, d.montant, faits.depenses.get(d.depenseId));
+    ajouter(d.reference, 'depense', -1, d.dateReelle, d.montant, faits.depenses.get(d.depenseId), REALITE_DEPENSE);
   }
   for (const r of bilan.budgets.remboursements.liste) {
-    ajouter(r.id, 'remboursement', 1, r.date, r.montant, faits.remboursements.get(r.id));
+    ajouter(r.id, 'remboursement', 1, r.date, r.montant, faits.remboursements.get(r.id), REALITE_REMBOURSEMENT);
   }
   // Les déplacements d'argent qui entrent ou sortent de l'argent restant : l'épargne qui revient (apport) et ce qui part d'un budget vers l'épargne.
   // Un déplacement du reste libre vers l'épargne est déjà un versement d'épargne du temps 2A (une ligne ci-dessus).
@@ -499,26 +637,118 @@ function fluxDeLaPeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | un
     const apport = d.de.genre === 'epargne' && d.vers.genre !== 'epargne';
     const versement = d.de.genre === 'budget' && d.vers.genre === 'epargne';
     if (apport || versement) {
-      ajouter(d.id, 'deplacement', apport ? 1 : -1, d.date, d.montant, faits.deplacements.get(d.id));
+      ajouter(d.id, 'deplacement', apport ? 1 : -1, d.date, d.montant, faits.deplacements.get(d.id), realiteDeDeplacement(d.de, d.vers, apport ? 'entree' : 'sortie'));
     }
   }
   return resultat;
 }
 
-/** Le texte de la question A9 : une information et une invitation, jamais un refus, jamais « disponible » ni « en banque ». */
+/** Les mots d'un texte A9 selon la nature du fait (le nom et l'accord changent, jamais le sens). */
+interface Mots {
+  nom: string;
+  feminin: boolean;
+  /** « fait », « reçue », « reçu » */
+  participe: string;
+  /** Ce qui permet de confirmer : « il aura eu lieu », « vous l'aurez reçue »… */
+  quand: string;
+  /** « du paiement », « de la rentrée »… */
+  jourDu: string;
+}
+
+const MOTS_PAIEMENT: Mots = { nom: 'paiement', feminin: false, participe: 'fait', quand: 'il aura eu lieu', jourDu: 'du paiement' };
+const MOTS_RENTREE: Mots = { nom: 'rentrée', feminin: true, participe: 'reçue', quand: 'vous l\'aurez reçue', jourDu: 'de la rentrée' };
+const MOTS_REMBOURSEMENT: Mots = { nom: 'remboursement', feminin: false, participe: 'reçu', quand: 'vous l\'aurez reçu', jourDu: 'du remboursement' };
+const MOTS_DEPLACEMENT: Mots = { nom: 'déplacement', feminin: false, participe: 'fait', quand: 'il aura eu lieu', jourDu: 'du déplacement' };
+
+function motsDe(nature: Flux['nature']): Mots {
+  switch (nature) {
+    case 'revenu':
+    case 'rentree':
+      return MOTS_RENTREE;
+    case 'remboursement':
+      return MOTS_REMBOURSEMENT;
+    case 'deplacement':
+      return MOTS_DEPLACEMENT;
+    default:
+      return MOTS_PAIEMENT;
+  }
+}
+
+/**
+ * Le texte de la question A9 (D-C32, textes VALIDÉS par le propriétaire le 16 décembre 2026 : les cinq premiers à 15 h 11 UTC, le sixième à 15 h 29 UTC) : une information
+ * et une invitation, jamais un refus, jamais « disponible » ni « en banque ». Les variantes par nature (rentrée, remboursement, déplacement) ne changent que le nom et
+ * l'accord (dérivées des textes validés, à confirmer par le propriétaire).
+ */
 function messageAConfirmer(f: Flux): string {
-  const fait = `Le paiement du ${libelleDate(f.date)} (${libelleEuros(f.montant)})`;
-  const suite = 'n\'est pas compté comme déjà fait dans l\'argent restant à ce jour. Confirmez-le quand il a bien eu lieu.';
+  const m = motsDe(f.nature);
+  const date = libelleDate(f.date);
+  const montant = libelleEuros(f.montant);
+  const ce = m.feminin ? 'cette' : 'ce';
+  const Ce = m.feminin ? 'Cette' : 'Ce';
+  const il = m.feminin ? 'elle' : 'il';
+  const laLe = m.feminin ? 'la' : 'le';
+  const compte = m.feminin ? 'comptée' : 'compté';
+  const e = m.feminin ? 'e' : '';
+  const dernier = `${m.feminin ? 'Elle' : 'Il'} n'est pas ${compte} dans votre argent restant à ce jour.`;
+  const enAttendant = `En attendant, ${il} n'est pas ${compte} dans votre argent restant à ce jour.`;
   switch (f.etat) {
     case 'confirmation-avant-la-date':
-      return `${fait} a été confirmé avant le jour du paiement : cela ne suffit pas, il ${suite}`;
+      return `Vous avez confirmé ${ce} ${m.nom} de ${montant} (${date}) avant le jour ${m.jourDu} : cela ne compte pas. ${dernier} Vous pourrez ${laLe} confirmer de nouveau à partir du ${date}.`;
     case 'confirmation-apres-le-calcul':
-      return `${fait} est confirmé à une date postérieure à la date du calcul : cette confirmation n'est pas encore effective, il ${suite}`;
+      return `Vous avez confirmé ${ce} ${m.nom} de ${montant} (${date}) à une date (le ${f.confirmeLe === undefined ? date : libelleDate(f.confirmeLe)}) qui vient après le jour de ce calcul : elle ne compte pas encore. ${dernier}`;
     case 'modifie-depuis-la-confirmation':
-      return `${fait} a été modifié depuis sa confirmation (montant ou date) : la confirmation est à refaire, il ${suite}`;
+      return `${Ce} ${m.nom} du ${date} a changé depuis votre confirmation (montant ou date). Il faut ${laLe} confirmer de nouveau. ${enAttendant}`;
+    case 'realite-modifiee':
+      return `${Ce} ${m.nom} n'est plus ${m.feminin ? 'la même' : 'le même'} qu'au moment de votre confirmation (par exemple, sa nature ou son sens a changé). Il faut ${laLe} confirmer de nouveau. ${enAttendant}`;
+    case 'revision-modifiee':
+      return `${Ce} ${m.nom} du ${date} a été modifié${e} depuis votre confirmation. Il faut ${laLe} confirmer de nouveau. ${enAttendant}`;
     default:
-      return `${fait} est déclaré fait par anticipation, mais le passage de sa date ne suffit pas : il ${suite}`;
+      return `${m.feminin ? 'La' : 'Le'} ${m.nom} de ${montant} du ${date} est noté${e} comme déjà ${m.participe}, mais ${il} n'est pas confirmé${e}. ${dernier} Vous pourrez ${laLe} confirmer quand ${m.quand}.`;
   }
+}
+
+/**
+ * D-C33 = A (anomalie A-2) : la fiabilité de « argent restant + report ». Le NOMBRE `avecReport.argentRestant` est conservé tel quel ; ici, ce qu'il vaut :
+ *  - la valeur est l'argent restant propre PLUS le report entrant (absente si l'un des deux est inconnu : jamais zéro) ;
+ *  - les manques de la période gardent leur sens ; ceux des périodes PRÉCÉDENTES (déjà comptés payés ou reçus par le report) ont le sens INVERSÉ (`heritage`) ;
+ *  - sens opposés, dépenses pas à jour pour un « au moins », montant estimé dans la chaîne, période à vérifier ou prévisionnelle : calcul PARTIEL, sans valeur ;
+ *  - une somme « à vérifier » dans le report (P-4) : calcul partiel, raison « a-verifier » ; la somme est montrée à côté (`avecReport.aVerifier`), jamais absorbée ;
+ *  - jamais « certain » dès qu'une période précède : le niveau « certain » n'est copié que pour la première période du résultat.
+ */
+function argentRestantAvecReport(
+  bilan: BilanPeriodeReport,
+  base: BasePeriode,
+  contexte: ContexteTrois,
+  argentRestant: MontantFiable,
+  propres: Directions,
+  entrant: Centimes,
+  chaineNonFermee: boolean,
+): MontantFiable {
+  const { chaineAvant, heritage } = contexte;
+  const classement = classer({
+    bas: propres.bas || heritage.bas,
+    haut: propres.haut || heritage.haut,
+    estime: chaineAvant.estime,
+    aJour: base.aJour && chaineAvant.tousAJour,
+    aVerifier: bilan.aVerifier || (bilan.report.aVerifier ?? 0) !== 0,
+    previsionnelle: bilan.periode.previsionnelle,
+    chaineNonFermee,
+    revenusIncomplets: bilan.categoriesACompleter.includes('revenus'),
+    valeur: (argentRestant.valeur ?? 0) + entrant,
+  });
+  return montantFiable(classement, contexte.premiere && argentRestant.niveau === 'certain');
+}
+
+/**
+ * Le report de cette période ne contient plus rien de ce que la période comptait déjà payé ou reçu : le déficit propre est ENTIÈREMENT « non reporté » par l'utilisateur
+ * (D-C33, précision du 16 décembre 2026). Un « ne pas reporter » partiel garde une part déficit dans le report : la propagation est alors conservée, par prudence.
+ */
+function deficitEntierementNonReporte(report: ReportPeriode): boolean {
+  if (report.propre === null || report.propre >= 0) {
+    return false;
+  }
+  const nonReporte = sommeMontants(report.ajustements.filter((a) => a.genre === 'deficit-non-reporte').map((a) => a.montant));
+  return nonReporte >= -report.propre;
 }
 
 interface ContexteTrois {
@@ -526,9 +756,24 @@ interface ContexteTrois {
   niveauCertain: boolean;
   /** Les dépenses sont-elles à jour dans TOUTES les périodes précédentes (les cumulés entrants en dépendent) ? */
   precedentesAJour: boolean;
+  /**
+   * D-C33 : ce que le report entrant COMPTE DÉJÀ comme payé ou reçu (faits « à confirmer » et échéances passées non saisies des périodes précédentes), dans le sens
+   * INVERSÉ : une sortie comptée payée pourrait ne pas l'être (le montant serait alors plus haut : `haut`), une entrée comptée reçue pourrait ne pas l'être (`bas`).
+   */
+  heritage: Directions;
+  /** La chaîne des périodes précédentes (depuis la dernière déclaration retenue), AVANT la période courante. */
+  chaineAvant: Chaine;
+  /** Aucune période ne précède celle-ci dans le résultat : seul cas où « argent restant + report » peut copier le niveau « certain » de l'argent restant. */
+  premiere: boolean;
 }
 
-function calculerTrois(bilan: BilanPeriodeReport, base: BasePeriode, contexte: ContexteTrois, fluxPeriode: FluxPeriode): TroisMontants {
+/** Ce que `calculerTrois` rend en plus des trois montants : les sens propres de la période (pour la propagation au report suivant). */
+interface TroisEtSens {
+  trois: TroisMontants;
+  directions: Directions;
+}
+
+function calculerTrois(bilan: BilanPeriodeReport, base: BasePeriode, contexte: ContexteTrois, fluxPeriode: FluxPeriode): TroisEtSens {
   const { aujourdhui } = contexte;
   const b = bilan.budgets;
 
@@ -539,7 +784,7 @@ function calculerTrois(bilan: BilanPeriodeReport, base: BasePeriode, contexte: C
   let aConfirmerNet = 0;
   let argent = b.cumulesEntrants;
   const faitsPlusTard: FaitDatePlusTard[] = [];
-  const faitsAConfirmer: FaitAConfirmer[] = [];
+  const aConfirmer: { fait: FaitAConfirmer; empreinte: EmpreinteAConfirmer }[] = [];
   const passees: { id: string; revenu: boolean }[] = [];
   // Le sens dans lequel un paiement à confirmer ferait bouger l'argent restant : une sortie le baisserait (« au plus »), une entrée le monterait (« au moins »).
   let confirmerBas = false;
@@ -580,7 +825,10 @@ function calculerTrois(bilan: BilanPeriodeReport, base: BasePeriode, contexte: C
       } else if (estAConfirmer(f.etat)) {
         // Déclaré payé par anticipation, sans confirmation effective : jamais réalisé, jamais ignoré (il reste dans le reste prévisionnel et le reste libre).
         aConfirmerNet += net;
-        faitsAConfirmer.push({ id: f.id, nature: f.nature, date: f.date, montant: f.montant, raison: f.etat });
+        aConfirmer.push({
+          fait: { id: f.id, nature: f.nature, date: f.date, montant: f.montant, raison: f.etat },
+          empreinte: { id: f.id, realite: copieRealite(f.realite), ...(f.revisionFinanciere === undefined ? {} : { revisionFinanciere: f.revisionFinanciere }) },
+        });
         confirmerBas = confirmerBas || f.signe < 0;
         confirmerHaut = confirmerHaut || f.signe > 0;
       }
@@ -597,9 +845,10 @@ function calculerTrois(bilan: BilanPeriodeReport, base: BasePeriode, contexte: C
 
   // L'argent restant à ce jour : les échéances passées sans versement saisi, et les paiements à confirmer, sont des MANQUES (le passage d'une date n'est pas une preuve de paiement).
   let argentRestant: MontantFiable | null = null;
+  let directions: Directions = { bas: false, haut: false };
   if (aujourdhui !== undefined) {
     const categories = bilan.categoriesACompleter;
-    const directions: Directions = {
+    directions = {
       bas: passees.some((p) => !p.revenu) || categories.some((c) => c === 'charges' || c === 'epargne') || confirmerBas,
       haut: passees.some((p) => p.revenu) || categories.includes('revenus') || confirmerHaut,
     };
@@ -636,19 +885,24 @@ function calculerTrois(bilan: BilanPeriodeReport, base: BasePeriode, contexte: C
 
   const report: ReportPeriode = bilan.report;
   const entrant = report.connu && report.total !== null && report.propre !== null ? report.total - report.propre : null;
+  const aVerifierDuReport = report.aVerifier ?? 0;
   const avecReport =
     entrant === null || report.total === null
       ? null
       : {
           entrant,
           argentRestant: argentRestant === null || argentRestant.valeur === null ? null : argentRestant.valeur + entrant,
+          argentRestantFiable: argentRestant === null ? null : argentRestantAvecReport(bilan, base, contexte, argentRestant, directions, entrant, !juste),
           restePrevisionnel: restePrevisionnel.valeur === null ? null : restePrevisionnel.valeur + entrant,
           resteLibre: report.total,
+          aVerifier: aVerifierDuReport,
         };
 
   const parDateEtId = (x: { date: DateCivile; id: string }, y: { date: DateCivile; id: string }): number => comparerDates(x.date, y.date) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
-  const aConfirmerPresent = faitsAConfirmer.length > 0;
-  return {
+  // Les deux listes (faits et empreintes) sont triées ENSEMBLE : mêmes identifiants, même ordre.
+  aConfirmer.sort((x, y) => parDateEtId(x.fait, y.fait));
+  const aConfirmerPresent = aConfirmer.length > 0;
+  const trois: TroisMontants = {
     dateDuCalcul: aujourdhui ?? null,
     argentRestant,
     restePrevisionnel,
@@ -666,9 +920,10 @@ function calculerTrois(bilan: BilanPeriodeReport, base: BasePeriode, contexte: C
     },
     echeancesPasseesNonConfirmees: passees.map((p) => p.id).sort(),
     faitsDatesPlusTard: faitsPlusTard.sort(parDateEtId),
-    ...(aConfirmerPresent ? { faitsAConfirmer: faitsAConfirmer.sort(parDateEtId) } : {}),
+    ...(aConfirmerPresent ? { faitsAConfirmer: aConfirmer.map((x) => x.fait), empreintesAConfirmer: aConfirmer.map((x) => x.empreinte) } : {}),
     avecReport,
   };
+  return { trois, directions };
 }
 
 // ───────────────────────────── Le total, report compris (R-C5) ─────────────────────────────
@@ -760,9 +1015,12 @@ export function ajouterFiabilite(
 
   let chaine = chaineNeuve(0);
   let precedentesAJour = true;
+  // D-C33 : ce que le report COMPTE DÉJÀ comme payé ou reçu (sens inversé), remis à zéro par une déclaration retenue.
+  let heritage: Directions = { bas: false, haut: false };
   const periodes: BilanPeriodeFiabilite[] = rapport.periodes.map((bilan, i) => {
     const base = bases[i]!;
     const report = bilan.report;
+    const chaineAvant = chaine;
     if (report.declaration !== null && report.total !== null) {
       // La déclaration retenue remplace tout ce qui est porté à la fin de sa période : la chaîne repart de ce que l'utilisateur dit.
       chaine = chaineNeuve(report.total);
@@ -778,6 +1036,7 @@ export function ajouterFiabilite(
         cumul: report.connu && report.total !== null ? report.total : chaine.cumul + bilan.sousTotalConnu,
       };
     }
+    const { trois, directions } = calculerTrois(bilan, base, { aujourdhui, niveauCertain, precedentesAJour, heritage, chaineAvant, premiere: i === 0 }, flux[i]!);
     const fiabiliteDetaillee: FiabilitePeriode = {
       depensesAJour: base.aJour,
       sens: sensDe(base.directions),
@@ -785,10 +1044,15 @@ export function ajouterFiabilite(
       propre: base.propre,
       total: calculerTotal(bilan, base, chaine, niveauCertain),
       faitsConnus: base.faitsConnus,
-      trois: calculerTrois(bilan, base, { aujourdhui, niveauCertain, precedentesAJour }, flux[i]!),
+      trois,
       avertissements: base.avertissements,
     };
     precedentesAJour = precedentesAJour && base.aJour;
+    if (report.declaration !== null && report.total !== null) {
+      heritage = { bas: false, haut: false };
+    } else if (!deficitEntierementNonReporte(report)) {
+      heritage = { bas: heritage.bas || directions.haut, haut: heritage.haut || directions.bas };
+    }
     return { ...bilan, fiabiliteDetaillee };
   });
   return { ...rapport, periodes };

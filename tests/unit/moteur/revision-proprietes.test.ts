@@ -185,7 +185,7 @@ describe('D-C33 — P-R4 : « argent restant + report » sur deux ou trois mois 
           problemes.push(`cas ${i} (${JSON.stringify(cas)}) : ${texte}`);
         }
       };
-      if (a === undefined) {
+      if (a === undefined || a === null) {
         dit('argentRestantFiable absent');
         continue;
       }
@@ -207,9 +207,12 @@ describe('D-C33 — P-R4 : « argent restant + report » sur deux ou trois mois 
       if (attendu.etat !== 'partiel' && a.raisons.length > 0) {
         dit(`raisons ${a.raisons.join(',')} pour un montant ou une borne`);
       }
-      // Le nombre `avecReport.argentRestant` est toujours là (conservé), jamais présenté seul.
-      if (troisDuMois(resultat, cas.mois).avecReport!.argentRestant === null) {
-        dit('le nombre avecReport.argentRestant a disparu');
+      // Le nombre `avecReport.argentRestant` est conservé tel quel (jamais présenté seul) : il existe exactement quand l'argent restant PROPRE du mois a une valeur
+      // (règle du lot 2C-2, inchangée : un argent restant propre en calcul partiel n'a pas de nombre) et vaut alors cette valeur plus le report entrant.
+      const trois = troisDuMois(resultat, cas.mois);
+      const nombreAttendu = trois.argentRestant === null || trois.argentRestant.valeur === null ? null : trois.argentRestant.valeur + trois.avecReport!.entrant;
+      if (trois.avecReport!.argentRestant !== nombreAttendu) {
+        dit(`le nombre avecReport.argentRestant est ${String(trois.avecReport!.argentRestant)} au lieu de ${String(nombreAttendu)}`);
       }
       // Le nombre de faits à confirmer de chaque mois est celui des faits incertains tirés.
       cas.assurance.forEach((etat, k) => {
