@@ -24,6 +24,7 @@ import { calculerBilansAvecExtension, type ContexteExtension, type ExtensionCalc
 import { ajouterJours, comparerDates, estDateValide, libelleDate, type DateCivile } from './dates.ts';
 import { fusionnerMorceaux, libelleEuros, ordreQuiCouvreLeMieux, prelever, sommeMorceaux, type EtatDeBudget, type Morceau } from './deplacements.ts';
 import { lireCleEcheance } from './echeances.ts';
+import { RegistreOriginesEpargne } from './epargne-origines.ts';
 import { ErreurMoteur, verifierCentimes } from './erreurs.ts';
 import { indexPeriodeContenant } from './periodes.ts';
 import { repartirAuPlusGrandReste } from './remboursements.ts';
@@ -486,8 +487,10 @@ const PREFIXE_VERSEMENT_DEPLACEMENT = 'deplacement:';
 
 function lireExtremite(valeur: unknown, contexte: string, budgets: readonly BudgetLu[], verifierBudget: boolean): ExtremiteDeplacement {
   const genre = typeof valeur === 'object' && valeur !== null ? (valeur as { genre?: unknown }).genre : undefined;
-  if (genre === 'reste-libre' || genre === 'epargne') {
-    return { genre };
+  if (genre === 'reste-libre') return { genre };
+  if (genre === 'epargne') {
+    const compteId=(valeur as { compteId?: unknown }).compteId;
+    return compteId===undefined?{genre}:{genre,compteId:lireChaine(compteId, `${contexte} (compte d'épargne)`)};
   }
   if (genre === 'budget') {
     const budgetId = lireChaine((valeur as { budgetId?: unknown }).budgetId, `${contexte} (budget)`);
@@ -516,7 +519,8 @@ function lireDeplacements(faits: FaitsBudgets, budgets: readonly BudgetLu[], reg
     const annule = d.annule === true;
     const de = lireExtremite(d.de, `Source du déplacement ${id}`, budgets, !annule);
     const vers = lireExtremite(d.vers, `Destination du déplacement ${id}`, budgets, !annule);
-    if (de.genre === vers.genre && (de.genre !== 'budget' || (vers.genre === 'budget' && de.budgetId === vers.budgetId))) {
+    const interneValide=de.genre==='epargne'&&vers.genre==='epargne'&&de.compteId!==undefined&&vers.compteId!==undefined&&de.compteId!==vers.compteId;
+    if (!interneValide && de.genre === vers.genre && (de.genre !== 'budget' || (vers.genre === 'budget' && de.budgetId === vers.budgetId))) {
       throw new ErreurMoteur(
         de.genre === 'epargne'
           ? `Le déplacement ${id} va de l'épargne vers l'épargne : les comptes d'épargne sont du temps 2C.`
@@ -1152,6 +1156,8 @@ function construireModele(
   //    Le même jour, les dépenses passent d'abord (M4) ; l'heure d'un déplacement est inconnue.
   const morceauxParBudget = new Map<string, Morceau[]>();
   let epargne: Morceau[] = [];
+  // Chemin historique strictement inchangé sans compte renseigné.
+  const registreEpargne = deplacements.some(d=>!d.annule&&((d.de.genre==='epargne'&&d.de.compteId!==undefined)||(d.vers.genre==='epargne'&&d.vers.compteId!==undefined))) ? new RegistreOriginesEpargne() : null;
   const lignesParPeriode: MontantsBudget[][] = periodes.map(() => []);
   const donneesParPeriode: DonneesDeplacements[] = [];
   const surResteLibreParPeriode: Centimes[] = [];
@@ -1242,6 +1248,16 @@ function construireModele(
     };
 
     const appliquer = (d: DeplacementLu): void => {
+      if (d.de.genre==='epargne' && d.vers.genre==='epargne' && registreEpargne!==null && d.de.compteId!==undefined && d.vers.compteId!==undefined) {
+        const transfert=registreEpargne.transferer(d.de.compteId,d.vers.compteId,d.montant,estSure);
+        donnees.liste.push({id:d.id,libelle:d.libelle,date:d.date,montant:d.montant,de:d.de,vers:d.vers,echeanceCle:null,
+          origines:transfert.pris.map(m=>({periodeDebut:periodes[m.origine]?.debut??periode.debut,montant:m.montant,statut:estSure(m)?'sur':'non-confirme'})),
+          dontNonConfirme:sommeMorceaux(transfert.pris.filter(m=>!estSure(m))),couvert:d.montant,nonCouvert:0,garde:false,
+          montantEpargneNonSuivi:transfert.nonSuivi,localisationEpargneIncertaine:transfert.localisationIncertaine});
+        // Aucun apport, versement, déficit ni origine nouvelle pour un mouvement interne.
+        return;
+      }
+      let localisationEpargneIncertaine=false;
       let pris: Morceau[];
       let frais = 0;
       let couvert = d.montant;
@@ -1257,14 +1273,21 @@ function construireModele(
         frais = prelevement.manque; // ce que le budget n'avait pas est payé par le reste libre : de l'argent « frais » de cette période
         couvert = d.montant - prelevement.manque;
       } else {
-        const prelevement = prelever(d.de.genre === 'reste-libre' ? resteLibre : epargne, d.montant, (m) => !estSure(m)); // le non confirmé suit l'argent
-        if (d.de.genre === 'reste-libre') {
-          resteLibre = prelevement.reste;
+        if (d.de.genre==='epargne'&&registreEpargne!==null) {
+          const prelevement=registreEpargne.sortir(d.de.compteId,d.montant,estSure);
+          pris=prelevement.pris;
+          frais=prelevement.manque;
+          localisationEpargneIncertaine=prelevement.localisationIncertaine;
         } else {
-          epargne = prelevement.reste;
+          const prelevement = prelever(d.de.genre === 'reste-libre' ? resteLibre : epargne, d.montant, (m) => !estSure(m)); // le non confirmé suit l'argent
+          if (d.de.genre === 'reste-libre') {
+            resteLibre = prelevement.reste;
+          } else {
+            epargne = prelevement.reste;
+          }
+          pris = prelevement.pris;
+          frais = prelevement.manque; // de l'argent de la période du déplacement : se comporte comme une dotation de cette période (M6)
         }
-        pris = prelevement.pris;
-        frais = prelevement.manque; // de l'argent de la période du déplacement : se comporte comme une dotation de cette période (M6)
       }
       const deplace = fusionnerMorceaux([...pris, { origine: index, montant: frais }]);
       const nonConfirme = sommeMorceaux(deplace.filter((m) => !estSure(m)));
@@ -1283,7 +1306,8 @@ function construireModele(
       } else if (d.vers.genre === 'reste-libre') {
         resteLibre = fusionnerMorceaux([...resteLibre, ...deplace]);
       } else {
-        epargne = fusionnerMorceaux([...epargne, ...deplace]);
+        if(registreEpargne!==null) registreEpargne.entrer(d.vers.compteId,deplace);
+        else epargne = fusionnerMorceaux([...epargne, ...deplace]);
         donnees.epargneNonConfirmeeEntree += nonConfirme;
       }
       const garde = d.gardeCouvertA !== null && d.gardeCouvertA === couvert;
@@ -1319,6 +1343,7 @@ function construireModele(
         couvert,
         nonCouvert: d.montant - couvert,
         garde,
+        ...(localisationEpargneIncertaine?{localisationEpargneIncertaine:true}:{}),
       });
       if (d.montant - couvert > 0 && !garde && d.de.genre === 'budget') {
         const budget = suiviDe(d.de.budgetId).budget;
@@ -1430,7 +1455,7 @@ function construireModele(
       });
     }
     donnees.nonConfirmePorteParLeResteLibre = sommeMorceaux(resteLibre.filter((m) => !estSure(m)));
-    donnees.epargneNonConfirmee = sommeMorceaux(epargne.filter((m) => !estSure(m)));
+    donnees.epargneNonConfirmee = sommeMorceaux((registreEpargne?.global()??epargne).filter((m) => !estSure(m)));
     donneesParPeriode.push(donnees);
     surResteLibreParPeriode.push(
       attributions.filter((a) => a.index === index && a.imputation === 'hors-budget').reduce((total, a) => total + a.part.montant, 0) +

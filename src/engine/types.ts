@@ -66,6 +66,8 @@ export interface RegleRecurrente {
   debut?: DateCivile | null;
   /** Dernière échéance (crédit qui se termine) : aucune échéance après cette date. */
   derniereEcheance?: DateCivile | null;
+  /** Compte prévu pour une règle d'épargne ; ne désigne pas le compte d'un paiement réel. */
+  compteEpargneId?: string;
   versions: VersionRegle[];
 }
 
@@ -123,7 +125,7 @@ export interface ConfirmationPaiement {
 }
 
 /** Une extrémité d'un déplacement dans une empreinte (la même forme que `ExtremiteDeplacement` du temps 2B-2 : genre ET identifiant du budget). */
-export type ExtremiteDeRealite = { genre: 'reste-libre' } | { genre: 'budget'; budgetId: string } | { genre: 'epargne' };
+export type ExtremiteDeRealite = { genre: 'reste-libre' } | { genre: 'budget'; budgetId: string } | { genre: 'epargne'; compteId?: string };
 
 /** La nature d'un fait dans une empreinte (revenu, charge, crédit, épargne : celle de la ligne ; les autres : le genre de fait). */
 export type NatureDuFait = 'revenu' | 'charge' | 'credit' | 'epargne' | 'depense' | 'rentree' | 'remboursement' | 'deplacement';
@@ -136,6 +138,8 @@ export type NatureDuFait = 'revenu' | 'charge' | 'credit' | 'epargne' | 'depense
  */
 export interface RealiteDuFait {
   nature: NatureDuFait;
+  /** Compte connu d'un versement d'épargne, sans rattachement implicite. */
+  compteId?: string;
   sens: 'entree' | 'sortie';
   /** Seulement pour un déplacement (et obligatoire pour lui). */
   de?: ExtremiteDeRealite;
@@ -166,6 +170,8 @@ export interface Versement {
   montant: Centimes;
   /** Obligatoire quand le versement n'est rattaché à aucune échéance. */
   nature?: NatureRegle;
+  /** Compte réellement désigné par ce versement d'épargne (facultatif). */
+  compteEpargneId?: string;
   libelle?: string;
   personne?: string;
   /** Correction D-C29 (16 décembre 2026) : ce versement est déclaré payé ou reçu PAR ANTICIPATION. Voir `PaiementAnticipe`. Facultatif : sans lui, rien ne change. */
