@@ -297,6 +297,14 @@ export function ajouterReport(resultat: ResultatBudgets, faitsReport: FaitsRepor
   }
   const periodes = resultat.periodes;
   const indexParDebut = new Map<DateCivile, number>(periodes.map((p, i) => [p.periode.debut, i]));
+  const certaines = new Set<DateCivile>();
+  for (const date of optionsReport.periodesCertaines ?? []) {
+    verifierDate(date, 'Période certaine');
+    if (!indexParDebut.has(date)) {
+      throw new ErreurMoteur(`Période certaine : le ${date} n'est pas le début d'une période. Le moteur ne décale jamais une date, il la refuse.`);
+    }
+    certaines.add(date);
+  }
   const premier = periodes[0]?.periode.debut;
   const finDeTout = periodes.at(-1)?.periode.fin;
 
@@ -404,7 +412,14 @@ export function ajouterReport(resultat: ResultatBudgets, faitsReport: FaitsRepor
       let parts: PartReport[] = entrant.map((p) => ({ ...p }));
       let deficitPropre = 0;
       if (propre > 0) {
-        parts.push({ origine: debut, montant: propre, statut: 'non-confirme' });
+        // R-C2 cas 1 (lot 2C-2, option désactivée par défaut) : la part née d'une période CERTAINE est sûre, au plus ce que son reste libre porte en propre.
+        const sure = certaines.has(debut) ? Math.min(propre, Math.max(0, bilan.budgets.deplacements.resteLibreReellementDisponible ?? 0)) : 0;
+        if (sure > 0) {
+          parts.push({ origine: debut, montant: sure, statut: 'sur' });
+        }
+        if (propre - sure > 0) {
+          parts.push({ origine: debut, montant: propre - sure, statut: 'non-confirme' });
+        }
       } else if (propre < 0) {
         const absorbe = absorber(parts, -propre);
         parts = absorbe.parts;
