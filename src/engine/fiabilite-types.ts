@@ -19,7 +19,7 @@
 import type { NatureMontant } from './budgets-types.ts';
 import type { DateCivile } from './dates.ts';
 import type { BilanPeriodeReport, ResultatReport } from './report-types.ts';
-import type { Centimes } from './types.ts';
+import type { Centimes, RealiteDuFait } from './types.ts';
 
 // ───────────────────────────── Les options ─────────────────────────────
 
@@ -90,13 +90,22 @@ export interface FaitDatePlusTard {
 }
 
 /**
- * Pourquoi un fait déclaré payé par anticipation n'est pas encore « réalisé » (correction D-C29). Dans l'ordre où la règle les examine :
- *  - `modifie-depuis-la-confirmation` : le montant ou la date du fait n'est plus celui de la confirmation (réexamen : la confirmation tombe) ;
+ * Pourquoi un fait déclaré payé par anticipation n'est pas encore « réalisé » (correction D-C29, décisions D-C30 à D-C34). Dans l'ordre où la règle les examine :
  *  - `non-confirme` : aucune confirmation effective n'a été faite ;
+ *  - `modifie-depuis-la-confirmation` : le montant ou la date du fait n'est plus celui de la confirmation (réexamen : la confirmation tombe) ;
+ *  - `realite-modifiee` (D-C30) : la nature, le sens ou les extrémités du fait ne sont plus ceux de l'empreinte de la confirmation (la confirmation tombe) ;
+ *  - `revision-modifiee` (D-C34) : le numéro de révision financière du fait n'est plus celui de la confirmation (la confirmation tombe, même si le fait a été remis à ses valeurs initiales) ;
  *  - `confirmation-avant-la-date` : la confirmation date d'AVANT le jour du paiement (jamais avant) ;
  *  - `confirmation-apres-le-calcul` : la confirmation date d'APRÈS la date du calcul (pas encore effective à cette date).
+ * Les raisons n'ont d'effet que sur le texte : les chiffres sont les mêmes pour toutes (une confirmation caduque a les effets d'une confirmation absente).
  */
-export type RaisonAConfirmer = 'non-confirme' | 'confirmation-avant-la-date' | 'confirmation-apres-le-calcul' | 'modifie-depuis-la-confirmation';
+export type RaisonAConfirmer =
+  | 'non-confirme'
+  | 'confirmation-avant-la-date'
+  | 'confirmation-apres-le-calcul'
+  | 'modifie-depuis-la-confirmation'
+  | 'realite-modifiee'
+  | 'revision-modifiee';
 
 /** « Déjà saisi, déclaré payé par anticipation, À CONFIRMER » : daté au plus tard le jour du calcul, mais jamais considéré comme réalisé (D-C29, précision du 16 décembre 2026). */
 export interface FaitAConfirmer {
@@ -105,6 +114,17 @@ export interface FaitAConfirmer {
   date: DateCivile;
   montant: Centimes;
   raison: RaisonAConfirmer;
+}
+
+/**
+ * D-C31 = A, D-C34 = A : ce que le GESTE de confirmation d'un fait doit recopier, lu par l'application (étape 3) : l'empreinte de la réalité actuelle du fait et son
+ * numéro de révision financière courant (absent quand le fait n'en a pas). Une entrée par fait à confirmer, MÊME identifiant et MÊME ordre que `faitsAConfirmer`
+ * (champ parallèle, pour ne pas changer la forme des entrées déjà livrées par la correction D-C29).
+ */
+export interface EmpreinteAConfirmer {
+  id: string;
+  realite: RealiteDuFait;
+  revisionFinanciere?: number;
 }
 
 /** Les faits connus de la période, toujours montrés (« un fait est montré même quand le reste libre ne l'est pas »). */
@@ -160,7 +180,22 @@ export interface TermesTroisMontants {
 export interface TroisMontantsAvecReport {
   /** Ce que le report ajoute à la période : total du report − reste libre propre. */
   entrant: Centimes;
+  /**
+   * Le NOMBRE « argent restant + report » (conservé tel quel pour les anciens appelants). Il n'a aucune fiabilité propre : ne jamais l'afficher seul ni sous l'étiquette
+   * « certain » ; lire `argentRestantFiable` (D-C33 = A, anomalie A-2).
+   */
   argentRestant: Centimes | null;
+  /**
+   * D-C33 = A : « argent restant + report » avec sa fiabilité. Un fait « à confirmer » ou une échéance passée non saisie d'une période PRÉCÉDENTE est déjà compté par le report
+   * (sens inversé : une sortie → « au moins », une entrée → « au plus ») ; un fait de la période courante garde son sens ; sens opposés → calcul partiel, sans valeur ; jamais
+   * « certain » dès qu'une période précède ; une somme « à vérifier » dans le report entrant → calcul partiel, raison « a-verifier ». `null` sans date de calcul.
+   */
+  argentRestantFiable: MontantFiable | null;
+  /**
+   * P-4 : la somme « à vérifier » que porte le report de cette période (celle qui vient des périodes précédentes comprise), montrée À CÔTÉ : jamais absorbée dans un chiffre,
+   * jamais « disponible », jamais utilisée pour une suggestion d'épargne. Quand elle n'est pas nulle, `argentRestantFiable` est un calcul partiel (raison « a-verifier »).
+   */
+  aVerifier: Centimes;
   restePrevisionnel: Centimes | null;
   /** Le total du report du mois (le reste libre « avec report »). */
   resteLibre: Centimes;
@@ -181,6 +216,8 @@ export interface TroisMontants {
   faitsDatesPlusTard: FaitDatePlusTard[];
   /** Correction D-C29 : les faits déclarés payés par anticipation qui attendent une confirmation effective. Présent SEULEMENT s'il y en a au moins un. */
   faitsAConfirmer?: FaitAConfirmer[];
+  /** D-C31, D-C34 : l'empreinte et le numéro à recopier pour chaque fait à confirmer (même identifiant, même ordre). Présent SEULEMENT quand `faitsAConfirmer` l'est. */
+  empreintesAConfirmer?: EmpreinteAConfirmer[];
   avecReport: TroisMontantsAvecReport | null;
 }
 
