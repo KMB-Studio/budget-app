@@ -336,7 +336,7 @@ function etatDuFait(anticipe: Anticipe | undefined, date: DateCivile, aujourdhui
   if (confirmation.montant !== anticipe.montant || confirmation.dateDuFait !== anticipe.date) {
     return 'modifie-depuis-la-confirmation';
   }
-  if (confirmation.realite !== undefined && !memeRealite(confirmation.realite, anticipe.realite ?? realite)) {
+  if (confirmation.realite !== undefined && !memeRealite(confirmation.realite, realite)) {
     return 'realite-modifiee';
   }
   if ((confirmation.revisionFinanciere ?? 0) !== (anticipe.marqueur.revisionFinanciere ?? 0)) {
@@ -353,9 +353,12 @@ function etatDuFait(anticipe: Anticipe | undefined, date: DateCivile, aujourdhui
 
 
 /** Le stock d'épargne utilise exactement les mêmes confirmations que le calcul financier. */
-export function faitEpargneEstRealise(date: DateCivile, montant: Centimes, marqueur: PaiementAnticipe | undefined, aujourdhui: DateCivile, realite: RealiteDuFait): boolean {
+export function etatFaitEpargne(date: DateCivile, montant: Centimes, marqueur: PaiementAnticipe | undefined, aujourdhui: DateCivile, realite: RealiteDuFait): EtatFait {
   const anticipe = marqueur === undefined ? undefined : { date, montant, marqueur: lirePaiementAnticipe(marqueur, 'Mouvement d’épargne') };
-  return etatDuFait(anticipe, date, aujourdhui, realite) === 'realise';
+  return etatDuFait(anticipe, date, aujourdhui, realite);
+}
+export function faitEpargneEstRealise(date: DateCivile, montant: Centimes, marqueur: PaiementAnticipe | undefined, aujourdhui: DateCivile, realite: RealiteDuFait): boolean {
+  return etatFaitEpargne(date,montant,marqueur,aujourdhui,realite) === 'realise';
 }
 
 const NATURES_DU_FAIT: readonly NatureDuFait[] = ['revenu', 'charge', 'credit', 'epargne', 'depense', 'rentree', 'remboursement', 'deplacement'];
@@ -632,11 +635,16 @@ function fluxDeLaPeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | un
     if (aujourdhui === undefined && anticipe === undefined) {
       return;
     }
-    const etat = etatDuFait(anticipe, date, aujourdhui, realite);
+    // Les versements nommés (directs ou dérivés d'un déplacement) portent
+    // une réalité plus précise que leur ligne générique d'épargne. Elle doit
+    // être la même pour vérifier ET proposer l'empreinte de confirmation.
+    // Un ancien champ compte ne change jamais la nature effective d'une ligne.
+    const realiteCourante = realite.nature === 'epargne' ? anticipe?.realite ?? realite : realite;
+    const etat = etatDuFait(anticipe, date, aujourdhui, realiteCourante);
     if (etat === 'realise') {
       resultat.realise += signe * montant;
     } else {
-      const flux: Flux = { id, nature, signe, date, montant, etat, realite };
+      const flux: Flux = { id, nature, signe, date, montant, etat, realite: realiteCourante };
       const numero = anticipe?.marqueur.revisionFinanciere;
       if (numero !== undefined) {
         flux.revisionFinanciere = numero;

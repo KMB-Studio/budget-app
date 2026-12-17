@@ -1,6 +1,6 @@
 // Temps 2C-3 : observations d'épargne issues des mêmes faits que les trois montants.
 // La projection ne crée ni versement synthétique supplémentaire ni correction.
-import { ajouterFiabilite, calculerBilansAvecFiabilite, faitEpargneEstRealise } from './fiabilite.ts';
+import { ajouterFiabilite, calculerBilansAvecFiabilite, etatFaitEpargne, faitEpargneEstRealise } from './fiabilite.ts';
 import { calculerBilansAvecBudgets } from './budgets.ts';
 import { PontOriginesReport } from './pont-report.ts';
 import { ErreurMoteur } from './erreurs.ts';
@@ -9,7 +9,7 @@ import type { FaitsMoteur, OptionsCalcul, RealiteDuFait } from './types.ts';
 import type { FaitsBudgets } from './budgets-types.ts';
 import type { FaitsReport, OptionsReport } from './report-types.ts';
 import type { OptionsFiabilite, ResultatFiabilite } from './fiabilite-types.ts';
-import type { FaitsEpargne, MouvementEpargne, RentreePourEpargne, SituationEpargne, VersementOrigineEpargne } from './epargne-types.ts';
+import type { FaitsEpargne, MouvementEpargne, RentreePourEpargne, SituationEpargne, TransfertInterneAConfirmer, VersementOrigineEpargne } from './epargne-types.ts';
 
 export interface ResultatAvecEpargne extends ResultatFiabilite {
   /** Information à la date du calcul. Sans date ou sans période correspondante, inconnue. */
@@ -76,6 +76,7 @@ export function calculerBilansAvecEpargne(
     return { ...base, situationEpargne: null };
   }
 
+  const internesAConfirmer: TransfertInterneAConfirmer[] = [];
   for (const d of faitsBudgets.deplacements ?? []) {
     if (d.annule === true || d.date < faits.debutSuivi) continue;
     if (d.de.genre !== 'epargne' && d.vers.genre !== 'epargne') continue;
@@ -84,11 +85,19 @@ export function calculerBilansAvecEpargne(
     const realite: RealiteDuFait = d.de.genre === 'reste-libre' && d.vers.genre === 'epargne' && d.vers.compteId === undefined
       ? { nature: 'epargne', sens: 'sortie' }
       : { nature: 'deplacement', sens: apport && !interne ? 'entree' : 'sortie', de: d.de, vers: d.vers };
-    const commun = { id: d.id, date: d.date, montant: d.montant,
-      realise: faitEpargneEstRealise(d.date, d.montant, d.paiementAnticipe, aujourdhui, realite) };
+    const etat = etatFaitEpargne(d.date,d.montant,d.paiementAnticipe,aujourdhui,realite);
+    const commun = { id: d.id, date: d.date, montant: d.montant, realise: etat === 'realise' };
     if (d.de.genre === 'epargne' && d.vers.genre === 'epargne') {
       if (d.de.compteId !== undefined && d.vers.compteId !== undefined && d.de.compteId !== d.vers.compteId) {
         mouvements.push({ ...commun, type: 'interne', deCompteId: d.de.compteId, versCompteId: d.vers.compteId });
+        // Le transfert n'est jamais un revenu ni une sortie du budget ; son
+        // geste de confirmation est donc disponible uniquement dans l'épargne.
+        if (etat !== 'realise' && etat !== 'prevu') {
+          const revisionFinanciere = d.paiementAnticipe?.revisionFinanciere;
+          internesAConfirmer.push({ id:d.id,date:d.date,montant:d.montant,raison:etat,
+            realite:{nature:'deplacement',sens:'sortie',de:{genre:'epargne',compteId:d.de.compteId},vers:{genre:'epargne',compteId:d.vers.compteId}},
+            ...(revisionFinanciere === undefined ? {} : {revisionFinanciere}) });
+        }
       }
     } else {
       const compte = d.de.genre === 'epargne' ? d.de : d.vers.genre === 'epargne' ? d.vers : undefined;
@@ -112,5 +121,6 @@ export function calculerBilansAvecEpargne(
     ecartNonResolu: courant.report.ecartNonResolu || (courant.report.aVerifier ?? 0) !== 0 ||
       (courant.fiabiliteDetaillee.trois.avecReport?.aVerifier ?? 0) !== 0,
   });
+  if (internesAConfirmer.length > 0) situationEpargne.transfertsInternesAConfirmer = internesAConfirmer.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.id<b.id?-1:a.id>b.id?1:0);
   return { ...base, situationEpargne };
 }

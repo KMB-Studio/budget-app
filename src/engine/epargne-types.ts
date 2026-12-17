@@ -1,6 +1,7 @@
 // Temps 2C-3 : observations d'épargne, indépendantes du budget financier.
 import type { DateCivile } from './dates.ts';
-import type { Centimes } from './types.ts';
+import type { Centimes, RealiteDuFait } from './types.ts';
+import type { RaisonAConfirmer } from './fiabilite-types.ts';
 
 export interface SoldeEpargne {
   id: string;
@@ -84,7 +85,18 @@ export interface SituationCompteEpargne {
   variation: { montant: Centimes | null; expliquee: Centimes | null; nonExpliquee: Centimes | null };
   cibles: ResultatCibleEpargne[];
 }
+/** Un transfert à confirmer : aucun flux net dans les trois montants. */
+export interface TransfertInterneAConfirmer {
+  id: string;
+  date: DateCivile;
+  montant: Centimes;
+  raison: RaisonAConfirmer;
+  realite: RealiteDuFait;
+  revisionFinanciere?: number;
+}
 export interface SituationEpargne {
+  /** Geste D-C29/D-C34 des transferts internes, séparé du budget. Absent sans transfert à confirmer. */
+  transfertsInternesAConfirmer?: TransfertInterneAConfirmer[];
   comptes: SituationCompteEpargne[];
   totalEpargne: Centimes | null;
   misDeCotePeriode: Centimes;
