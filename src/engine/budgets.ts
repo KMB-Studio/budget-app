@@ -1277,7 +1277,7 @@ function construireModele(
     const appliquerVersementDirect = (v: VersementOrigineEpargne): void => {
       const prelevement = prelever(resteLibre,v.montant,m=>!estSurePourOrdre(m));
       resteLibre = prelevement.reste;
-      const deplace = fusionnerMorceaux([...prelevement.pris,{origine:originePropre,montant:prelevement.manque}]);
+      const deplace = fusionnerMorceaux([...(pont?.detacherLibre(prelevement.pris) ?? prelevement.pris),{origine:originePropre,montant:prelevement.manque}]);
       if (registreEpargne !== null) registreEpargne.entrer(v.compteId,deplace);
       else epargne = fusionnerMorceaux([...epargne,...deplace]);
       donnees.epargneNonConfirmeeEntree += sommeMorceaux(deplace.filter(m=>!estSure(m)));
@@ -1325,7 +1325,7 @@ function construireModele(
           frais = prelevement.manque; // de l'argent de la période du déplacement : se comporte comme une dotation de cette période (M6)
         }
       }
-      const deplace = fusionnerMorceaux([...pris, { origine: d.de.genre === 'reste-libre' ? originePropre : origineBudget, montant: frais }]);
+      const deplace = fusionnerMorceaux([...(d.de.genre === 'reste-libre' ? pont?.detacherLibre(pris) ?? pris : pris), { origine: d.de.genre === 'reste-libre' ? originePropre : origineBudget, montant: frais }]);
       const nonConfirme = sommeMorceaux(deplace.filter((m) => !estSure(m)));
       if (d.vers.genre === 'budget') {
         const suivi = suiviDe(d.vers.budgetId);
@@ -1423,6 +1423,7 @@ function construireModele(
     }
     for (const jour of [...faitsParJour.keys()].sort()) {
       jourCourant = jour;
+      resteLibre = pont?.actualiserLibre(resteLibre,jour) ?? resteLibre;
       const faits = faitsParJour.get(jour)!;
       // 1. Les dépenses du jour d'abord (M4) : elles consomment le sûr d'abord.
       const parBudget = faits.depenses;

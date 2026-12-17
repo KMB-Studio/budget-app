@@ -298,6 +298,8 @@ export interface EntreeOriginesReport {
   debut: DateCivile;
   entrant: PartReport[];
   entrantInconnu: boolean;
+  /** Détail interne d'une déclaration soutenue, avant regroupement du report. */
+  declarationPrecedente?: { debut: DateCivile; avant: readonly PartReport[]; ajustement: Centimes };
 }
 
 /** Le même calcul du report peut être conduit pas à pas pendant le calcul des budgets.
@@ -308,6 +310,7 @@ export function* etapesReport(
   resultat: ResultatBudgets,
   faitsReport: FaitsReport = {},
   optionsReport: OptionsReport = {},
+  avecDetailDeclarations = false,
 ): Generator<EntreeOriginesReport, ResultatReport, readonly PartReport[] | undefined> {
   const { declarations, traitements, confirmations } = lireFaits(faitsReport);
   const ordre = optionsReport.ordreDesDeclarations ?? 'enregistrement';
@@ -389,6 +392,7 @@ export function* etapesReport(
   // Option « enregistrement » : des déclarations ambiguës n'ont pas encore été remplacées par une déclaration plus récente.
   let ambiguiteOuverte = false;
   const sorties: BilanPeriodeReport[] = [];
+  let declarationPrecedente: EntreeOriginesReport['declarationPrecedente'];
 
   for (let i = 0; i < periodes.length; i++) {
     const bilan = periodes[i]!;
@@ -399,7 +403,9 @@ export function* etapesReport(
     const propre: Centimes | null = bilan.periode.previsionnelle ? null : bilan.resteLibre;
     const entrantInconnu = stock === null;
     const entrant: PartReport[] = stock === null ? [] : stock.map((p) => ({ ...p }));
-    const apresMouvements = yield { debut, entrant: entrant.map(p => ({ ...p })), entrantInconnu };
+    const apresMouvements = yield { debut, entrant: entrant.map(p => ({ ...p })), entrantInconnu,
+      ...(declarationPrecedente === undefined ? {} : {declarationPrecedente}) };
+    declarationPrecedente = undefined;
 
     let raison: RaisonReportInconnu | null = null;
     if (propre === null) {
@@ -469,6 +475,13 @@ export function* etapesReport(
         const soutenu = calcule + ajustement;
         const confirme = retenue.montant;
         const garde = confirme > soutenu ? soutenu : confirme;
+        // La lecture publique du report conserve son bloc historique. Pour le
+        // pont, une déclaration soutenue sans déficit ni écart a aussi une
+        // décomposition connue, utilisable AVANT le jour de la déclaration.
+        if (avecDetailDeclarations && confirme === soutenu && soutenu > 0 && calcule > 0 &&
+          parts.every(p=>p.montant>0 && (p.statut==='sur'||p.statut==='non-confirme'))) {
+          declarationPrecedente = {debut,avant:parts.map(p=>({...p})),ajustement};
+        }
         const remplacement: PartReport[] = [];
         if (garde !== 0) {
           remplacement.push({ origine: debut, montant: garde, statut: garde < 0 ? 'deficit' : 'sur' });

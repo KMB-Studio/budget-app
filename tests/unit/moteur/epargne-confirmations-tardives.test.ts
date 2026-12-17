@@ -28,3 +28,114 @@ describe('R-C9 : confirmation tardive d’une période intermédiaire comportant
     expect(r.periodes[2]?.report.total).toBe(avant.periodes[2]?.report.total);
   });
 });
+
+it('une déclaration de février connue avant les mouvements confirme le bloc encore dans le reste libre',()=>{
+  const d2=declaration('d2',MOIS(2),64464,0,{faiteLe:'2027-03-01T10:00:00Z'});
+  const r=calcul([d2]);
+  expect(mouvements(r)).toEqual(['v','r'].map(id=>({id,origines:[{periodeDebut:MOIS(2),montant:30000,statut:'sur'}]})));
+  expect(r.periodes[2]?.report.total).toBe(66696);
+});
+it('si la déclaration a lieu entre deux versements, seuls les morceaux encore au reste libre entrent dans le bloc confirmé',()=>{
+  const B:ExtremiteDeplacement={genre:'epargne',compteId:'B'};
+  const jeu=jeuDeDepart({deplacements:[
+    deplacement('v1','2027-03-10',30000,RESTE_LIBRE,A),
+    deplacement('v2','2027-03-20',10000,RESTE_LIBRE,B),
+    deplacement('r1','2027-04-10',30000,A,bud('courses')),
+    deplacement('r2','2027-04-11',10000,B,bud('courses')),
+  ]});
+  const d2=declaration('d2',MOIS(2),64464,0,{faiteLe:'2027-03-15T10:00:00Z'});
+  const r=calculerBilansAvecEpargne(jeu.f,jeu.b,{declarations:[d2]}, {},{jusquau:FIN(4),aujourdhui:FIN(4)});
+  const m=r.periodes.flatMap(p=>p.budgets.deplacements.liste);
+  for(const id of ['v1','r1'])expect(m.find(x=>x.id===id)?.origines).toEqual([{periodeDebut:MOIS(1),montant:30000,statut:'non-confirme'}]);
+  for(const id of ['v2','r2'])expect(m.find(x=>x.id===id)?.origines).toEqual([{periodeDebut:MOIS(2),montant:10000,statut:'sur'}]);
+  expect(r.periodes[3]?.report.total).toBe(88928);
+});
+it('les morceaux encore au reste libre traversent une période avant la déclaration et ne sont pas redistribués par avance',()=>{
+  const B:ExtremiteDeplacement={genre:'epargne',compteId:'B'};
+  const jeu=jeuDeDepart({deplacements:[
+    deplacement('v1','2027-03-10',30000,RESTE_LIBRE,A),
+    deplacement('v2','2027-04-10',20000,RESTE_LIBRE,B),
+  ],deplacementsDistincts:['v1','v2']});
+  const d2=declaration('d2',MOIS(2),64464,0,{faiteLe:'2027-04-15T10:00:00Z'});
+  const r=calculerBilansAvecEpargne(jeu.f,jeu.b,{declarations:[d2]}, {},{jusquau:FIN(4),aujourdhui:FIN(4)});
+  const m=r.periodes.flatMap(p=>p.budgets.deplacements.liste);
+  expect(m.find(x=>x.id==='v1')?.origines).toEqual([{periodeDebut:MOIS(1),montant:30000,statut:'non-confirme'}]);
+  expect(m.find(x=>x.id==='v2')?.origines).toEqual([
+    {periodeDebut:MOIS(1),montant:2232,statut:'non-confirme'},
+    {periodeDebut:MOIS(2),montant:17768,statut:'sur'},
+  ]);
+  expect(r.periodes[3]?.report.total).toBe(78928);
+});
+
+it('une déclaration tardive ajustée de février ne confirme pas rétroactivement les 300 € de janvier déjà déplacés',()=>{
+  const d2=declaration('d2',MOIS(2),60000,-4464,{faiteLe:'2027-03-31T10:00:00Z'});
+  const r=calcul([d2]);
+  expect(mouvements(r)).toEqual(attendus('non-confirme'));
+  // Le montant de la correction reste figé : 3 × 322,32 − 300 − 44,64.
+  expect(r.periodes[2]?.report.total).toBe(62232);
+});
+
+it('l’ajustement négatif tardif réduit le bloc encore libre, sans réattribuer le premier versement',()=>{
+  const B:ExtremiteDeplacement={genre:'epargne',compteId:'B'};
+  const jeu=jeuDeDepart({deplacements:[
+    deplacement('v1','2027-03-10',30000,RESTE_LIBRE,A),
+    deplacement('v2','2027-03-20',32000,RESTE_LIBRE,B),
+  ],deplacementsDistincts:['v1','v2']});
+  const d2=declaration('d2',MOIS(2),60000,-4464,{faiteLe:'2027-03-15T10:00:00Z'});
+  const r=calculerBilansAvecEpargne(jeu.f,jeu.b,{declarations:[d2]}, {},options);
+  const m=r.periodes[2]?.budgets.deplacements.liste;
+  expect(m?.find(x=>x.id==='v1')?.origines).toEqual([{periodeDebut:MOIS(1),montant:30000,statut:'non-confirme'}]);
+  expect(m?.find(x=>x.id==='v2')?.origines).toEqual([
+    {periodeDebut:MOIS(2),montant:30000,statut:'sur'},
+    {periodeDebut:MOIS(3),montant:2000,statut:'sur'},
+  ]);
+  expect(r.periodes[2]?.report.total).toBe(30232);
+});
+
+it('l’ajustement positif tardif n’est pas utilisé pour les mouvements antérieurs à sa déclaration',()=>{
+  const B:ExtremiteDeplacement={genre:'epargne',compteId:'B'};
+  const jeu=jeuDeDepart({deplacements:[
+    deplacement('v1','2027-03-10',65000,RESTE_LIBRE,A),
+    deplacement('v2','2027-03-20',5000,RESTE_LIBRE,B),
+  ],deplacementsDistincts:['v1','v2']});
+  const d2=declaration('d2',MOIS(2),70000,5536,{faiteLe:'2027-03-15T10:00:00Z'});
+  const r=calculerBilansAvecEpargne(jeu.f,jeu.b,{declarations:[d2]}, {},options);
+  const m=r.periodes[2]?.budgets.deplacements.liste;
+  expect(m?.find(x=>x.id==='v1')?.origines).toEqual([
+    {periodeDebut:MOIS(1),montant:32232,statut:'non-confirme'},
+    {periodeDebut:MOIS(2),montant:32232,statut:'sur'},
+    {periodeDebut:MOIS(3),montant:536,statut:'sur'},
+  ]);
+  expect(m?.find(x=>x.id==='v2')?.origines).toEqual([{periodeDebut:MOIS(2),montant:5000,statut:'sur'}]);
+  expect(r.periodes[2]?.report.total).toBe(32232);
+});
+
+it('un ajustement négatif tardif traverse la frontière d’une période sans changer l’origine historique',()=>{
+  const B:ExtremiteDeplacement={genre:'epargne',compteId:'B'};
+  const jeu=jeuDeDepart({deplacements:[
+    deplacement('v1','2027-03-10',30000,RESTE_LIBRE,A),
+    deplacement('v2','2027-04-10',20000,RESTE_LIBRE,B),
+  ],deplacementsDistincts:['v1','v2']});
+  const d2=declaration('d2',MOIS(2),60000,-4464,{faiteLe:'2027-04-15T10:00:00Z'});
+  const r=calculerBilansAvecEpargne(jeu.f,jeu.b,{declarations:[d2]}, {},{jusquau:FIN(4),aujourdhui:FIN(4)});
+  const m=r.periodes.flatMap(p=>p.budgets.deplacements.liste);
+  expect(m.find(x=>x.id==='v1')?.origines).toEqual([{periodeDebut:MOIS(1),montant:30000,statut:'non-confirme'}]);
+  expect(m.find(x=>x.id==='v2')?.origines).toEqual([
+    {periodeDebut:MOIS(1),montant:2232,statut:'non-confirme'},
+    {periodeDebut:MOIS(2),montant:17768,statut:'sur'},
+  ]);
+  expect(r.periodes[3]?.report.total).toBe(74464);
+});
+
+it('deux déclarations tardives successives ne réattribuent pas un versement effectué avant elles',()=>{
+  const jeu=jeuDeDepart({deplacements:[
+    deplacement('v','2027-04-10',30000,RESTE_LIBRE,A),
+  ]});
+  const d2=declaration('d2',MOIS(2),64464,0,{faiteLe:'2027-04-15T10:00:00Z'});
+  const d3=declaration('d3',MOIS(3),96696,0,{faiteLe:'2027-04-20T10:00:00Z'});
+  const r=calculerBilansAvecEpargne(jeu.f,jeu.b,{declarations:[d2,d3]}, {},{jusquau:FIN(4),aujourdhui:FIN(4)});
+  expect(r.periodes[3]?.budgets.deplacements.liste.find(x=>x.id==='v')?.origines).toEqual([
+    {periodeDebut:MOIS(1),montant:30000,statut:'non-confirme'},
+  ]);
+  expect(r.periodes[3]?.report.total).toBe(98928);
+});
