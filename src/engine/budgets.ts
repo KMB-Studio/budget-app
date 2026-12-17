@@ -998,6 +998,8 @@ function construireModele(
 
   // 4. Où va chaque part de dépense : une période, un budget, ou « à part » (avant le début du suivi, après les périodes calculées).
   const attributions: Attribution[] = [];
+  // Index transitoires du calcul : mêmes attributions et même ordre que les filtres historiques.
+  const attributionsParPeriode: Attribution[][] = periodes.map(() => []);
   const horsPeriodes: DepenseHorsPeriodes[] = [];
   const premierePeriode = periodes[0];
   const periodeDeLaDepense = new Map<string, number>();
@@ -1063,19 +1065,28 @@ function construireModele(
               (b) => existe(b, periode) && !estArchive(b, periode) && b.liens.some((l) => l.categorie === part.categorie && lienActifAu(l, dateDeChoix)),
             );
       const budget = candidats.length === 1 ? candidats[0] : undefined;
-      attributions.push({
+      const attribution: Attribution = {
         depense,
         part,
         index,
         budgetId: budget?.id ?? null,
         imputation: candidats.length === 0 ? 'hors-budget' : candidats.length === 1 ? 'budget' : 'non-attribuee',
         rattachee,
-      });
+      };
+      attributions.push(attribution);
+      attributionsParPeriode[index]?.push(attribution);
     }
+  }
+  const depensesParTicket = new Map<string, DepenseLue[]>();
+  for (const depense of depenses) {
+    if (depense.ticketId === null || depense.supprimee) continue;
+    const groupe = depensesParTicket.get(depense.ticketId);
+    if (groupe === undefined) depensesParTicket.set(depense.ticketId,[depense]);
+    else groupe.push(depense);
   }
   for (const depense of depenses) {
     if (depense.ticketId !== null && !depense.supprimee) {
-      const memes = depenses.filter((d) => d.ticketId === depense.ticketId && !d.supprimee);
+      const memes = depensesParTicket.get(depense.ticketId) ?? [];
       if (memes.length > 1 && memes[0]?.id === depense.id) {
         const touchees = new Set(memes.map((d) => indexPeriodeContenant(periodes, d.dateComptee)).filter((i) => i >= 0));
         for (const i of touchees) {
@@ -1383,26 +1394,38 @@ function construireModele(
       }
     };
 
-    const attribuees = attributions.filter((a) => a.index === index);
-    const dateDe = (a: Attribution): DateCivile => (a.rattachee ? periode.debut : a.depense.dateComptee);
-    const restitutionsDeLaPeriode = placement.restitutions[index] ?? [];
-    const jours = [
-      ...new Set([
-        ...attribuees.filter((a) => a.budgetId !== null).map(dateDe),
-        ...(deplacementsParPeriode[index] ?? []).map((d) => d.date),
-        ...restitutionsDeLaPeriode.map((x) => x.jour),
-        ...(versementsDirectsParPeriode[index] ?? []).map(v=>v.date),
-      ]),
-    ].sort();
-    for (const jour of jours) {
-      jourCourant = jour;
-      // 1. Les dépenses du jour d'abord (M4) : elles consomment le sûr d'abord.
-      const parBudget = new Map<string, Centimes>();
-      for (const a of attribuees) {
-        if (a.budgetId !== null && dateDe(a) === jour) {
-          parBudget.set(a.budgetId, (parBudget.get(a.budgetId) ?? 0) + a.part.montant);
-        }
+    const attribuees = attributionsParPeriode[index] ?? [];
+    // Les faits du jour sont regroupés une seule fois. La chronologie, l'ordre
+    // de consommation et les départages des mouvements sont identiques.
+    const faitsParJour = new Map<DateCivile, {
+      depenses: Map<string,Centimes>;
+      deplacements: DeplacementLu[];
+      versements: VersementOrigineEpargne[];
+      rendus: Map<string,Centimes>;
+    }>();
+    const jourDe = (date: DateCivile) => {
+      let j = faitsParJour.get(date);
+      if (j === undefined) {
+        j = {depenses:new Map(),deplacements:[],versements:[],rendus:new Map()};
+        faitsParJour.set(date,j);
       }
+      return j;
+    };
+    for (const a of attribuees) if (a.budgetId !== null) {
+      const parBudget = jourDe(a.rattachee ? periode.debut : a.depense.dateComptee).depenses;
+      parBudget.set(a.budgetId,(parBudget.get(a.budgetId) ?? 0)+a.part.montant);
+    }
+    for (const d of deplacementsParPeriode[index] ?? []) jourDe(d.date).deplacements.push(d);
+    for (const v of versementsDirectsParPeriode[index] ?? []) jourDe(v.date).versements.push(v);
+    for (const x of placement.restitutions[index] ?? []) {
+      const rendus = jourDe(x.jour).rendus;
+      rendus.set(x.budgetId,(rendus.get(x.budgetId) ?? 0)+x.montant);
+    }
+    for (const jour of [...faitsParJour.keys()].sort()) {
+      jourCourant = jour;
+      const faits = faitsParJour.get(jour)!;
+      // 1. Les dépenses du jour d'abord (M4) : elles consomment le sûr d'abord.
+      const parBudget = faits.depenses;
       for (const [budgetId, montant] of [...parBudget.entries()].sort()) {
         const suivi = suiviDe(budgetId);
         const prelevement = prelever(suivi.morceaux, montant, estSurePourOrdre);
@@ -1413,7 +1436,7 @@ function construireModele(
       }
       // 2. Puis les déplacements du jour, dans l'ordre qui les couvre le mieux (tous les ordres sont essayés) : l'heure est inconnue, K17 ne signale que ce qu'AUCUN
       //    ordre ne couvrirait. À égalité, l'ordre des identifiants (le résultat ne dépend jamais de l'ordre de saisie).
-      const duJour = (deplacementsParPeriode[index] ?? []).filter((d) => d.date === jour);
+      const duJour = faits.deplacements;
       const etats = new Map<string, EtatDeBudget>();
       for (const d of duJour) {
         for (const extremite of [d.de, d.vers]) {
@@ -1435,17 +1458,12 @@ function construireModele(
       }
       // Convention déterministe, pas une heure réelle : les versements directs
       // suivent les déplacements explicites du jour. Les montants restent inchangés.
-      for (const v of (versementsDirectsParPeriode[index] ?? []).filter(v=>v.date===jour).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)) {
+      for (const v of faits.versements.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)) {
         appliquerVersementDirect(v);
       }
       // 3. Puis les remboursements du jour : APRÈS les déplacements, jamais avant (choix prudent : un remboursement ne masque jamais un
       //    déficit réel, K17 reste possible et « je garde » le lève ; l'heure est inconnue).
-      const rendusDuJour = new Map<string, Centimes>();
-      for (const x of restitutionsDeLaPeriode) {
-        if (x.jour === jour) {
-          rendusDuJour.set(x.budgetId, (rendusDuJour.get(x.budgetId) ?? 0) + x.montant);
-        }
-      }
+      const rendusDuJour = faits.rendus;
       for (const [budgetId, montant] of [...rendusDuJour.entries()].sort()) {
         restituer(suiviDe(budgetId), montant);
       }
@@ -1491,7 +1509,7 @@ function construireModele(
     donnees.epargneNonConfirmee = sommeMorceaux((registreEpargne?.global()??epargne).filter((m) => !estSure(m)));
     donneesParPeriode.push(donnees);
     surResteLibreParPeriode.push(
-      attributions.filter((a) => a.index === index && a.imputation === 'hors-budget').reduce((total, a) => total + a.part.montant, 0) +
+      attribuees.filter((a) => a.imputation === 'hors-budget').reduce((total, a) => total + a.part.montant, 0) +
         [...suivis.values()].reduce((total, s) => total + s.dette, 0) +
         donnees.resteLibreVersBudgets -
         donnees.budgetsVersResteLibre -
@@ -1504,7 +1522,7 @@ function construireModele(
   // 7. Les totaux de chaque période.
   const modelesPeriodes: ModelePeriode[] = periodes.map((_periode, index) => {
     const lignes = lignesParPeriode[index] ?? [];
-    const attribuees = attributions.filter((a) => a.index === index);
+    const attribuees = attributionsParPeriode[index] ?? [];
     const depensesHorsBudget = attribuees.filter((a) => a.imputation === 'hors-budget').reduce((total, a) => total + a.part.montant, 0);
     const depensesNonAttribuees = attribuees.filter((a) => a.imputation === 'non-attribuee').reduce((total, a) => total + a.part.montant, 0);
     const jusqua = confirmeJusquau[index] ?? null;

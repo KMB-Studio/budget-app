@@ -24,8 +24,8 @@ const natureDe = (m: Morceau): number => m.origine % NATURES;
 export class PontOriginesReport {
   private readonly debuts: DateCivile[];
   private readonly index: Map<DateCivile, number>;
-  private readonly declarees: Map<DateCivile, DateCivile>;
-  private readonly certaines: Set<DateCivile>;
+  private readonly datesDeclarations: readonly (DateCivile | undefined)[];
+  private readonly certainesParRang: readonly boolean[];
   private readonly etapes: ReturnType<typeof etapesReport>;
   private etape: ReturnType<ReturnType<typeof etapesReport>['next']>;
   private indexEntrant = new Map<number, Centimes>();
@@ -35,10 +35,11 @@ export class PontOriginesReport {
   constructor(base: ResultatFiabilite, faits: FaitsReport, options: OptionsReport) {
     this.debuts = base.periodes.map(p => p.periode.debut);
     this.index = new Map(this.debuts.map((d,i) => [d,i]));
-    this.declarees = new Map(base.periodes.flatMap(p => p.report.declaration === null ? [] :
-      [[p.periode.debut, p.report.declaration.faiteLe.slice(0, 10)] as const]));
-    this.certaines = new Set(base.periodes.filter(p => p.fiabiliteDetaillee.propre.niveau === 'certain').map(p => p.periode.debut));
-    this.etapes = etapesReport(base, faits, { ...options, periodesCertaines: [...this.certaines] });
+    // Les morceaux portent déjà un rang numérique : les recherches de statut
+    // les plus fréquentes ne nécessitent plus de retrouver leur date dans une Map.
+    this.datesDeclarations = base.periodes.map(p=>p.report.declaration?.faiteLe.slice(0,10));
+    this.certainesParRang = base.periodes.map(p=>p.fiabiliteDetaillee.propre.niveau==='certain');
+    this.etapes = etapesReport(base, faits, { ...options, periodesCertaines: this.debuts.filter((_d,i)=>this.certainesParRang[i]) });
     this.etape = this.etapes.next();
   }
 
@@ -52,12 +53,13 @@ export class PontOriginesReport {
 
   /** Au changement de période, un montant propre suit R-C2 et une somme d'un budget suit M6. */
   sureAuReport(m: Morceau, suresBudgets: readonly boolean[]): boolean {
-    const d = this.debut(m);
+    const rang = rangDe(m);
+    if (this.debuts[rang] === undefined) throw new ErreurMoteur('Origine du report inconnue.');
     switch (natureDe(m)) {
       case REPORTE_NON_CONFIRME: return false;
       case REPORTE_SUR: return true;
-      case PROPRE: return this.declarees.has(d) || this.certaines.has(d);
-      default: return this.declarees.has(d) || suresBudgets[rangDe(m)] === true;
+      case PROPRE: return this.datesDeclarations[rang] !== undefined || this.certainesParRang[rang] === true;
+      default: return this.datesDeclarations[rang] !== undefined || suresBudgets[rang] === true;
     }
   }
 
@@ -70,11 +72,12 @@ export class PontOriginesReport {
    * Les mouvements n'ont pas d'heure : on ne distingue ici que les jours différents.
    */
   surePourOrdre(m: Morceau, actuel: number, suresBudgets: readonly boolean[], jour: DateCivile): boolean {
-    const sure = this.sureDansPeriode(m, actuel, suresBudgets);
-    const dateDeclaration = this.declarees.get(this.debut(m));
-    if (!sure || rangDe(m) === actuel || dateDeclaration === undefined || dateDeclaration <= jour) return sure;
-    if (natureDe(m) === BUDGET && suresBudgets[rangDe(m)] === true) return true;
-    return false;
+    const rang = rangDe(m);
+    if (rang === actuel) return true;
+    if (!this.sureAuReport(m,suresBudgets)) return false;
+    const dateDeclaration = this.datesDeclarations[rang];
+    if (dateDeclaration === undefined || dateDeclaration <= jour) return true;
+    return natureDe(m) === BUDGET && suresBudgets[rang] === true;
   }
 
   commencer(debut: DateCivile): Morceau[] {
