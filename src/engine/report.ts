@@ -476,9 +476,12 @@ export function* etapesReport(
         const confirme = retenue.montant;
         const garde = confirme > soutenu ? soutenu : confirme;
         // La lecture publique du report conserve son bloc historique. Pour le
-        // pont, une déclaration soutenue sans déficit ni écart a aussi une
-        // décomposition connue, utilisable AVANT le jour de la déclaration.
-        if (avecDetailDeclarations && confirme === soutenu && soutenu > 0 && calcule > 0 &&
+        // pont, une déclaration dont le principal est intégralement soutenu
+        // par les faits (même si le confirmé est supérieur) conserve sa
+        // décomposition AVANT sa date. L'écart reste public et signalé.
+        // On exclut toujours le cas inverse : l'excédent à vérifier ne doit
+        // pas entrer dans cette décomposition disponible.
+        if (avecDetailDeclarations && confirme >= soutenu && soutenu > 0 && calcule > 0 &&
           parts.every(p=>p.montant>0 && (p.statut==='sur'||p.statut==='non-confirme'))) {
           declarationPrecedente = {debut,avant:parts.map(p=>({...p})),ajustement};
         }
