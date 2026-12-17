@@ -1,7 +1,10 @@
 // Temps 2C-3 : observations d'épargne issues des mêmes faits que les trois montants.
 // La projection ne crée ni versement synthétique supplémentaire ni correction.
 import { lireCleEcheance } from './echeances.ts';
-import { calculerBilansAvecFiabilite, faitEpargneEstRealise } from './fiabilite.ts';
+import { ajouterFiabilite, calculerBilansAvecFiabilite, faitEpargneEstRealise } from './fiabilite.ts';
+import { calculerBilansAvecBudgets } from './budgets.ts';
+import { PontOriginesReport } from './pont-report.ts';
+import { ErreurMoteur } from './erreurs.ts';
 import { calculerSituationEpargne } from './epargne.ts';
 import type { FaitsMoteur, OptionsCalcul, RealiteDuFait } from './types.ts';
 import type { FaitsBudgets } from './budgets-types.ts';
@@ -23,7 +26,19 @@ export function calculerBilansAvecEpargne(
   optionsReport: OptionsReport = {},
   optionsFiabilite: OptionsFiabilite = {},
 ): ResultatAvecEpargne {
-  const base = calculerBilansAvecFiabilite(faits, faitsBudgets, faitsReport, options, optionsReport, optionsFiabilite);
+  let base = calculerBilansAvecFiabilite(faits, faitsBudgets, faitsReport, options, optionsReport, optionsFiabilite);
+  // Première passe : les montants des périodes, indépendants du choix de leurs origines.
+  // Deuxième passe : le report et les mouvements avancent ensemble, période par période.
+  // Sans mouvement le chemin déjà validé reste inchangé.
+  if ((faitsBudgets.deplacements ?? []).some(d => d.annule !== true && (d.de.genre === 'reste-libre' || d.vers.genre === 'reste-libre'))) {
+    const pont = new PontOriginesReport(base, faitsReport, optionsReport);
+    const budgets = calculerBilansAvecBudgets(faits, faitsBudgets, options, pont);
+    if (budgets.periodes.length !== base.periodes.length || budgets.periodes.some((p,i) =>
+      p.periode.debut !== base.periodes[i]?.periode.debut || p.resteLibre !== base.periodes[i]?.resteLibre || p.aVerifier !== base.periodes[i]?.aVerifier)) {
+      throw new ErreurMoteur('Le choix des origines ne doit jamais modifier le calcul des montants.');
+    }
+    base = ajouterFiabilite(budgets, { faits, faitsBudgets, options }, faitsReport, optionsReport, optionsFiabilite, pont.partitions);
+  }
   const aujourdhui = options.aujourdhui;
   const courant = base.periodes.find(({ periode: p }) =>
     aujourdhui !== undefined && p.debut <= aujourdhui && aujourdhui < p.fin && !p.previsionnelle);

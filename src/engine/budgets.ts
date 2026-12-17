@@ -25,6 +25,7 @@ import { ajouterJours, comparerDates, estDateValide, libelleDate, type DateCivil
 import { fusionnerMorceaux, libelleEuros, ordreQuiCouvreLeMieux, prelever, sommeMorceaux, type EtatDeBudget, type Morceau } from './deplacements.ts';
 import { lireCleEcheance } from './echeances.ts';
 import { RegistreOriginesEpargne } from './epargne-origines.ts';
+import type { PontOriginesReport } from './pont-report.ts';
 import { ErreurMoteur, verifierCentimes } from './erreurs.ts';
 import { indexPeriodeContenant } from './periodes.ts';
 import { repartirAuPlusGrandReste } from './remboursements.ts';
@@ -913,6 +914,7 @@ function construireModele(
   confirmations: readonly ConfirmationDepenses[],
   deplacements: readonly DeplacementLu[],
   dotationsParDebut: Map<string, Centimes>,
+  pont?: PontOriginesReport,
 ): Modele {
   const periodes = contexte.periodes;
   const debuts = contexte.periodesConnues.map((p) => p.debut);
@@ -1162,7 +1164,15 @@ function construireModele(
   const donneesParPeriode: DonneesDeplacements[] = [];
   const surResteLibreParPeriode: Centimes[] = [];
   for (const [index, periode] of periodes.entries()) {
-    const estSure = (m: Morceau): boolean => m.origine === index || sures[m.origine] === true;
+    const origineBudget = pont?.cleBudget(index) ?? index;
+    const originePropre = pont?.clePropre(index) ?? index;
+    const estSure = (m: Morceau): boolean => pont === undefined
+      ? m.origine === index || sures[m.origine] === true
+      : pont.sureDansPeriode(m, index, sures);
+    let jourCourant = periode.debut;
+    const estSurePourOrdre = (m: Morceau): boolean => pont?.surePourOrdre(m, index, sures, jourCourant) ?? estSure(m);
+    const lireOrigines = (morceaux: readonly Morceau[]) => pont?.lireOrigines(morceaux, estSure) ??
+      morceaux.map(m => ({ periodeDebut: periodes[m.origine]?.debut ?? periode.debut, montant: m.montant, statut: estSure(m) ? 'sur' as const : 'non-confirme' as const }));
     const suivis = new Map<string, Suivi>();
     for (const budget of budgets) {
       if (!existe(budget, periode)) {
@@ -1176,7 +1186,7 @@ function construireModele(
         archive,
         dotation,
         avant,
-        morceaux: fusionnerMorceaux([...avant, { origine: index, montant: dotation }]),
+        morceaux: fusionnerMorceaux([...avant, { origine: origineBudget, montant: dotation }]),
         dette: 0,
         depense: 0,
         entrants: 0,
@@ -1207,7 +1217,7 @@ function construireModele(
       const ordre = [...suivi.consomme.entries()]
         .filter(([, consomme]) => consomme > 0)
         .sort(
-          ([a], [b]) => Number(estSure({ origine: a, montant: 0 })) - Number(estSure({ origine: b, montant: 0 })) || b - a,
+          ([a], [b]) => Number(estSurePourOrdre({ origine: a, montant: 0 })) - Number(estSurePourOrdre({ origine: b, montant: 0 })) || b - a,
         );
       const rendus: Morceau[] = [];
       for (const [origine, consomme] of ordre) {
@@ -1219,7 +1229,7 @@ function construireModele(
         }
       }
       if (reste > 0) {
-        rendus.push({ origine: index, montant: reste });
+        rendus.push({ origine: origineBudget, montant: reste });
       }
       suivi.morceaux = fusionnerMorceaux([...suivi.morceaux, ...rendus]);
       suivi.remboursements += montant;
@@ -1231,7 +1241,7 @@ function construireModele(
       }
       return suivi;
     };
-    let resteLibre: Morceau[] = [];
+    let resteLibre: Morceau[] = pont?.commencer(periode.debut) ?? [];
     const donnees: DonneesDeplacements = {
       liste: [],
       apportsVersResteLibre: 0,
@@ -1249,9 +1259,9 @@ function construireModele(
 
     const appliquer = (d: DeplacementLu): void => {
       if (d.de.genre==='epargne' && d.vers.genre==='epargne' && registreEpargne!==null && d.de.compteId!==undefined && d.vers.compteId!==undefined) {
-        const transfert=registreEpargne.transferer(d.de.compteId,d.vers.compteId,d.montant,estSure);
+        const transfert=registreEpargne.transferer(d.de.compteId,d.vers.compteId,d.montant,estSurePourOrdre);
         donnees.liste.push({id:d.id,libelle:d.libelle,date:d.date,montant:d.montant,de:d.de,vers:d.vers,echeanceCle:null,
-          origines:transfert.pris.map(m=>({periodeDebut:periodes[m.origine]?.debut??periode.debut,montant:m.montant,statut:estSure(m)?'sur':'non-confirme'})),
+          origines: lireOrigines(transfert.pris),
           dontNonConfirme:sommeMorceaux(transfert.pris.filter(m=>!estSure(m))),couvert:d.montant,nonCouvert:0,garde:false,
           montantEpargneNonSuivi:transfert.nonSuivi,localisationEpargneIncertaine:transfert.localisationIncertaine});
         // Aucun apport, versement, déficit ni origine nouvelle pour un mouvement interne.
@@ -1263,7 +1273,7 @@ function construireModele(
       let couvert = d.montant;
       if (d.de.genre === 'budget') {
         const suivi = suiviDe(d.de.budgetId);
-        const prelevement = prelever(suivi.morceaux, d.montant, estSure); // un budget rend le sûr d'abord (R4.14.1)
+        const prelevement = prelever(suivi.morceaux, d.montant, estSurePourOrdre); // un budget rend le sûr d'abord (R4.14.1)
         suivi.morceaux = prelevement.reste;
         suivi.dette += prelevement.manque;
         suivi.nonCouverts += prelevement.manque;
@@ -1274,12 +1284,12 @@ function construireModele(
         couvert = d.montant - prelevement.manque;
       } else {
         if (d.de.genre==='epargne'&&registreEpargne!==null) {
-          const prelevement=registreEpargne.sortir(d.de.compteId,d.montant,estSure);
+          const prelevement=registreEpargne.sortir(d.de.compteId,d.montant,estSurePourOrdre);
           pris=prelevement.pris;
           frais=prelevement.manque;
           localisationEpargneIncertaine=prelevement.localisationIncertaine;
         } else {
-          const prelevement = prelever(d.de.genre === 'reste-libre' ? resteLibre : epargne, d.montant, (m) => !estSure(m)); // le non confirmé suit l'argent
+          const prelevement = prelever(d.de.genre === 'reste-libre' ? resteLibre : epargne, d.montant, (m) => !estSurePourOrdre(m)); // le non confirmé suit l'argent
           if (d.de.genre === 'reste-libre') {
             resteLibre = prelevement.reste;
           } else {
@@ -1289,7 +1299,7 @@ function construireModele(
           frais = prelevement.manque; // de l'argent de la période du déplacement : se comporte comme une dotation de cette période (M6)
         }
       }
-      const deplace = fusionnerMorceaux([...pris, { origine: index, montant: frais }]);
+      const deplace = fusionnerMorceaux([...pris, { origine: d.de.genre === 'reste-libre' ? originePropre : origineBudget, montant: frais }]);
       const nonConfirme = sommeMorceaux(deplace.filter((m) => !estSure(m)));
       if (d.vers.genre === 'budget') {
         const suivi = suiviDe(d.vers.budgetId);
@@ -1298,7 +1308,7 @@ function construireModele(
         suivi.entrantsNonConfirmes += nonConfirme;
         if (suivi.dette > 0) {
           // Ce qui entre couvre d'abord le dépassement déjà payé par le reste libre (R6 : « vous pouvez déplacer une somme pour le couvrir »).
-          const reglement = prelever(suivi.morceaux, suivi.dette, estSure);
+          const reglement = prelever(suivi.morceaux, suivi.dette, estSurePourOrdre);
           suivi.morceaux = reglement.reste;
           suivi.dette = reglement.manque;
           consommer(suivi, reglement.pris);
@@ -1338,7 +1348,7 @@ function construireModele(
         de: d.de,
         vers: d.vers,
         echeanceCle: d.echeanceCle,
-        origines: deplace.map((m) => ({ periodeDebut: periodes[m.origine]?.debut ?? periode.debut, montant: m.montant, statut: estSure(m) ? ('sur' as const) : ('non-confirme' as const) })),
+        origines: lireOrigines(deplace),
         dontNonConfirme: nonConfirme,
         couvert,
         nonCouvert: d.montant - couvert,
@@ -1369,6 +1379,7 @@ function construireModele(
       ]),
     ].sort();
     for (const jour of jours) {
+      jourCourant = jour;
       // 1. Les dépenses du jour d'abord (M4) : elles consomment le sûr d'abord.
       const parBudget = new Map<string, Centimes>();
       for (const a of attribuees) {
@@ -1378,7 +1389,7 @@ function construireModele(
       }
       for (const [budgetId, montant] of [...parBudget.entries()].sort()) {
         const suivi = suiviDe(budgetId);
-        const prelevement = prelever(suivi.morceaux, montant, estSure);
+        const prelevement = prelever(suivi.morceaux, montant, estSurePourOrdre);
         suivi.morceaux = prelevement.reste;
         suivi.dette += prelevement.manque;
         suivi.depense += montant;
@@ -1454,7 +1465,8 @@ function construireModele(
         coutNet: suivi.depense - suivi.remboursements,
       });
     }
-    donnees.nonConfirmePorteParLeResteLibre = sommeMorceaux(resteLibre.filter((m) => !estSure(m)));
+    donnees.nonConfirmePorteParLeResteLibre = pont?.nonConfirmeNouveau(resteLibre, estSure) ?? sommeMorceaux(resteLibre.filter((m) => !estSure(m)));
+    pont?.terminer(periode.debut, resteLibre, sures);
     donnees.epargneNonConfirmee = sommeMorceaux((registreEpargne?.global()??epargne).filter((m) => !estSure(m)));
     donneesParPeriode.push(donnees);
     surResteLibreParPeriode.push(
@@ -1601,7 +1613,7 @@ function chercherTickets(
  * Calcule les périodes (temps 2A) AVEC les budgets et les dépenses (temps 2B-1). Fonction PURE : mêmes faits, mêmes options, même
  * résultat, quel que soit l'ordre des faits. `options.budgetsReserves` est refusé : les dotations viennent des budgets.
  */
-export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: FaitsBudgets, options: OptionsCalcul): ResultatBudgets {
+export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: FaitsBudgets, options: OptionsCalcul, pont?: PontOriginesReport): ResultatBudgets {
   if (options.budgetsReserves !== undefined) {
     throw new ErreurMoteur('Les budgets sont fournis : « budgetsReserves » ne peut pas l\'être aussi (les dotations viennent des budgets).');
   }
@@ -1695,7 +1707,7 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
       dateDesSaisies.get(s.reference) === true ? { ...s, dansLaPremierePeriode: true } : s,
     ),
     controler: (contexte) => {
-      const construit = construireModele(contexte, faits.regles, budgets, bons, depenses, remboursements, confirmations, deplacements, dotationsParDebut);
+      const construit = construireModele(contexte, faits.regles, budgets, bons, depenses, remboursements, confirmations, deplacements, dotationsParDebut, pont);
       garde.modele = construit;
       garde.rapprochementsDepenses = [...contexte.rapprochementsDepenses];
       garde.premierePeriodeSansPaieRecue = contexte.premierePeriodeSansPaieRecue;

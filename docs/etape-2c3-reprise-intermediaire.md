@@ -32,3 +32,13 @@ Résoudre S-240 et S-260, couvrir **tous** les scénarios 2C-3 du programme (don
 ## Contrôle de l'état intermédiaire
 
 `npm run verifier` (après correction du vocabulaire technique, sans modification des garde-fous existants) : contrôle données personnelles OK, TypeScript OK, 98 fichiers dont 97 réussis ; 1 625 tests réussis, 2 en échec, sur 1 627. Les 1 588 anciens tests passent ; 37 nouveaux passent (dont la propriété du registre) ; les deux seuls échecs sont S-240 et S-260. Le contrôle global est donc **rouge**. Les nouveaux calculs ne sont pas déclarés livrés, ni autorisés à la fusion.
+
+## Mise à jour du 17 décembre 2026 — correction du pont de provenance
+
+L'état rouge ci-dessus est historique. S-240 et S-260 passent maintenant : une première passe établit les montants, puis le report et les déplacements avancent ensemble avec un même stock de parts. La partition restante permet de recalculer la ventilation sans additionner de nouveau le report. Les pièces issues du report et celles du budget sont distinguées en interne. Les anciennes interfaces et les 1 588 anciens tests restent inchangés.
+
+Tests complémentaires : deux virements successifs, aller-retour, montant à vérifier exclu de la provenance disponible, consommation par la période courante, K15 et déclaration tardive (jours distincts). Le nouveau test de deux virements de 200 € déclare explicitement ces opérations distinctes de l'échéance prévue : sans ce fait, K15 rend le report inconnu. Le test K15 couvre cette protection séparément. Aucun attendu financier n'a été changé.
+
+`npm run verifier` sur Node 22.24.0 : contrôle des données personnelles et TypeScript OK, **99 fichiers et 1 634/1 634 tests réussis** (46 nouveaux). `npm run build` réussi. Propriété complémentaire : 20 000 chaînes de 12 périodes avec un modèle FIFO indépendant, uniquement des mouvements couverts entre le reste libre et deux comptes, sans dépense, déficit, déclaration ou horaire ambigu. Dans un sous-ensemble de 1 000 chaînes, neutralité des soldes et du montant de départ vérifiée sur l'intégralité du résultat financier. Il ne s'agit pas d'une preuve exhaustive du moteur complet.
+
+**Brouillon maintenu, ne pas fusionner.** Les vérifications restantes incluent notamment les déclarations tardives couvrant plusieurs origines, les confirmations effectuées le même jour (pas d'heure connue des déplacements), les versements directs, les incohérences stock/provenance, les scénarios restants, les mutations, le mini-million et les mesures de performance. La double passe a un coût à mesurer. Aucun raccordement, aucune réserve antérieure levée.

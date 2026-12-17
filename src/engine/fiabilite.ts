@@ -1,3 +1,4 @@
+import type { PartReport } from './report-types.ts';
 // Temps 2C, lot 2C-2 : fiabilité (« certain », « probable », « insuffisant »), bornes « au plus / au moins », calcul partiel, trois montants (R18) et
 // faits datés plus tard (D-C29). Le moteur reste PUR (aucun écran, aucun stockage, aucune horloge, aucun hasard : la date du calcul est un paramètre)
 // et n'est pas branché sur l'application.
@@ -1039,6 +1040,7 @@ export function ajouterFiabilite(
   faitsReport: FaitsReport = {},
   optionsReport: OptionsReport = {},
   optionsFiabilite: OptionsFiabilite = {},
+  partitions?: ReadonlyMap<DateCivile, readonly PartReport[]>,
 ): ResultatFiabilite {
   const niveauCertain = lireOptions(optionsFiabilite);
   const aujourdhui = entrees.options.aujourdhui;
@@ -1050,7 +1052,7 @@ export function ajouterFiabilite(
   // R-C2 cas 1 : seulement avec l'option, et seulement pour les périodes certaines. Sans option, le report est calculé exactement comme avant.
   const { periodesCertaines: _fourni, ...autresOptions } = optionsReport;
   const certaines = resultat.periodes.filter((_p, i) => bases[i]!.certaine).map((p) => p.periode.debut);
-  const rapport = ajouterReport(resultat, faitsReport, certaines.length > 0 ? { ...autresOptions, periodesCertaines: certaines } : autresOptions);
+  const rapport = ajouterReport(resultat, faitsReport, certaines.length > 0 ? { ...autresOptions, periodesCertaines: certaines } : autresOptions, partitions);
 
   let chaine = chaineNeuve(0);
   let precedentesAJour = true;

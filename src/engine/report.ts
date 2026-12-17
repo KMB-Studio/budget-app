@@ -83,10 +83,14 @@ function somme(parts: readonly PartReport[]): Centimes {
 }
 
 /** Un reste libre négatif consomme d'abord les parts SÛRES, les plus anciennes d'abord ; jamais une part non confirmée ni à vérifier (R-C3). */
-function absorber(parts: readonly PartReport[], manque: Centimes): { parts: PartReport[]; reste: Centimes } {
+function absorber(parts: readonly PartReport[], manque: Centimes, courant?: DateCivile): { parts: PartReport[]; reste: Centimes } {
   let restant = manque;
-  const sortie: PartReport[] = parts.filter((p) => p.statut !== 'sur').map((p) => ({ ...p }));
-  const sures = parts.filter((p) => p.statut === 'sur').sort(comparerParts);
+  // Les sommes de la période en cours rendues au reste libre par les mouvements
+  // sont disponibles pour ses propres dépenses, même si elles seront non confirmées au report.
+  const accessible = (p: PartReport) => p.statut === 'sur' || (p.statut === 'non-confirme' && p.origine === courant);
+  const sortie: PartReport[] = parts.filter(p => !accessible(p)).map(p => ({ ...p }));
+  const sures = parts.filter(accessible).sort((a,b) =>
+    Number(b.origine === courant) - Number(a.origine === courant) || comparerParts(a,b));
   for (const sure of sures) {
     const pris = Math.min(sure.montant, restant);
     restant -= pris;
@@ -289,7 +293,22 @@ function ajouterA<T>(table: Map<number, T[]>, index: number, element: T): void {
  * Ajoute le report à un résultat du moteur des budgets. Ne modifie jamais ses arguments ; rend un résultat qui ne partage aucun objet modifiable
  * avec les faits. Les temps 2A et 2B ne bougent pas : chaque période est celle du moteur des budgets plus le champ `report`.
  */
-export function ajouterReport(resultat: ResultatBudgets, faitsReport: FaitsReport = {}, optionsReport: OptionsReport = {}): ResultatReport {
+/** Entrée du report avant les mouvements d'une période (lot 2C-3). */
+export interface EntreeOriginesReport {
+  debut: DateCivile;
+  entrant: PartReport[];
+  entrantInconnu: boolean;
+}
+
+/** Le même calcul du report peut être conduit pas à pas pendant le calcul des budgets.
+ * La partition fournie contient les morceaux encore au reste libre après les mouvements,
+ * y compris les sommes à vérifier et les déficits hérités, jamais consommés par ces mouvements.
+ */
+export function* etapesReport(
+  resultat: ResultatBudgets,
+  faitsReport: FaitsReport = {},
+  optionsReport: OptionsReport = {},
+): Generator<EntreeOriginesReport, ResultatReport, readonly PartReport[] | undefined> {
   const { declarations, traitements, confirmations } = lireFaits(faitsReport);
   const ordre = optionsReport.ordreDesDeclarations ?? 'enregistrement';
   if (ordre !== 'identifiant' && ordre !== 'enregistrement') {
@@ -380,6 +399,7 @@ export function ajouterReport(resultat: ResultatBudgets, faitsReport: FaitsRepor
     const propre: Centimes | null = bilan.periode.previsionnelle ? null : bilan.resteLibre;
     const entrantInconnu = stock === null;
     const entrant: PartReport[] = stock === null ? [] : stock.map((p) => ({ ...p }));
+    const apresMouvements = yield { debut, entrant: entrant.map(p => ({ ...p })), entrantInconnu };
 
     let raison: RaisonReportInconnu | null = null;
     if (propre === null) {
@@ -409,19 +429,24 @@ export function ajouterReport(resultat: ResultatBudgets, faitsReport: FaitsRepor
         nouveau = null;
       }
     } else {
-      let parts: PartReport[] = entrant.map((p) => ({ ...p }));
+      let parts: PartReport[] = (apresMouvements ?? entrant).map((p) => ({ ...p }));
+      // Le montant propre inclut DÉJÀ les mouvements. Une fois leurs morceaux placés,
+      // seule la différence reste à répartir : ni l'ancien report ni un apport ne sont ajoutés deux fois.
+      const residuel = apresMouvements === undefined ? propre : somme(entrant) + propre - somme(parts);
       let deficitPropre = 0;
-      if (propre > 0) {
+      if (residuel > 0) {
         // R-C2 cas 1 (lot 2C-2, option désactivée par défaut) : la part née d'une période CERTAINE est sûre, au plus ce que son reste libre porte en propre.
-        const sure = certaines.has(debut) ? Math.min(propre, Math.max(0, bilan.budgets.deplacements.resteLibreReellementDisponible ?? 0)) : 0;
+        const sure = certaines.has(debut)
+          ? apresMouvements === undefined ? Math.min(propre, Math.max(0, bilan.budgets.deplacements.resteLibreReellementDisponible ?? 0)) : residuel
+          : 0;
         if (sure > 0) {
           parts.push({ origine: debut, montant: sure, statut: 'sur' });
         }
-        if (propre - sure > 0) {
-          parts.push({ origine: debut, montant: propre - sure, statut: 'non-confirme' });
+        if (residuel - sure > 0) {
+          parts.push({ origine: debut, montant: residuel - sure, statut: 'non-confirme' });
         }
-      } else if (propre < 0) {
-        const absorbe = absorber(parts, -propre);
+      } else if (residuel < 0) {
+        const absorbe = absorber(parts, -residuel, apresMouvements === undefined ? undefined : debut);
         parts = absorbe.parts;
         deficitPropre = absorbe.reste;
       }
@@ -568,6 +593,21 @@ export function ajouterReport(resultat: ResultatBudgets, faitsReport: FaitsRepor
   }
 
   return { ...resultat, periodes: sorties, declarationsHorsPeriodes, traitementsHorsPeriodes, confirmationsHorsPeriodes };
+}
+
+/** Calcul historique, ou lecture de la partition produite par le pont du lot 2C-3. */
+export function ajouterReport(
+  resultat: ResultatBudgets,
+  faitsReport: FaitsReport = {},
+  optionsReport: OptionsReport = {},
+  partitions?: ReadonlyMap<DateCivile, readonly PartReport[]>,
+): ResultatReport {
+  const etapes = etapesReport(resultat, faitsReport, optionsReport);
+  let etape = etapes.next();
+  while (!etape.done) {
+    etape = etapes.next(partitions?.get(etape.value.debut));
+  }
+  return etape.value;
 }
 
 /** Calcule les périodes (temps 2A et 2B) puis y ajoute le report. Les faits du temps 2A et 2B ne sont jamais modifiés. */
