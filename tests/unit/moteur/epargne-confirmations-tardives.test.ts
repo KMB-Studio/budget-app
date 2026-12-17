@@ -139,3 +139,102 @@ it('deux déclarations tardives successives ne réattribuent pas un versement ef
   ]);
   expect(r.periodes[3]?.report.total).toBe(98928);
 });
+
+it('deux blocs imbriqués s’actualisent à leurs dates respectives, avant, entre et après les déclarations',()=>{
+  const jeu=jeuDeDepart({deplacements:[
+    deplacement('v1','2027-04-10',30000,RESTE_LIBRE,A),
+    deplacement('v2','2027-04-17',20000,RESTE_LIBRE,A),
+    deplacement('v3','2027-04-25',10000,RESTE_LIBRE,A),
+  ],deplacementsDistincts:['v1','v2','v3']});
+  const d2=declaration('d2',MOIS(2),64464,0,{faiteLe:'2027-04-15T10:00:00Z'});
+  const d3=declaration('d3',MOIS(3),96696,0,{faiteLe:'2027-04-20T10:00:00Z'});
+  const r=calculerBilansAvecEpargne(jeu.f,jeu.b,{declarations:[d2,d3]}, {},{jusquau:FIN(4),aujourdhui:FIN(4)});
+  const m=r.periodes[3]?.budgets.deplacements.liste;
+  expect(m?.find(x=>x.id==='v1')?.origines).toEqual([{periodeDebut:MOIS(1),montant:30000,statut:'non-confirme'}]);
+  expect(m?.find(x=>x.id==='v2')?.origines).toEqual([{periodeDebut:MOIS(3),montant:20000,statut:'sur'}]);
+  expect(m?.find(x=>x.id==='v3')?.origines).toEqual([{periodeDebut:MOIS(3),montant:10000,statut:'sur'}]);
+  expect(r.periodes[3]?.report.total).toBe(68928);
+});
+
+it('une déclaration imbriquée échue sans mouvement ce jour s’applique à la frontière suivante',()=>{
+  const jeu=jeuDeDepart({deplacements:[
+    deplacement('v1','2027-04-10',30000,RESTE_LIBRE,A),
+    deplacement('v2','2027-05-10',20000,RESTE_LIBRE,A),
+    deplacement('v3','2027-05-25',40000,RESTE_LIBRE,A),
+  ],deplacementsDistincts:['v1','v2','v3']});
+  const d2=declaration('d2',MOIS(2),64464,0,{faiteLe:'2027-04-15T10:00:00Z'});
+  const d3=declaration('d3',MOIS(3),96696,0,{faiteLe:'2027-05-20T10:00:00Z'});
+  const r=calculerBilansAvecEpargne(jeu.f,jeu.b,{declarations:[d2,d3]}, {},{jusquau:FIN(5),aujourdhui:FIN(5)});
+  const m=r.periodes.flatMap(p=>p.budgets.deplacements.liste);
+  expect(m.find(x=>x.id==='v1')?.origines).toEqual([{periodeDebut:MOIS(1),montant:30000,statut:'non-confirme'}]);
+  expect(m.find(x=>x.id==='v2')?.origines).toEqual([{periodeDebut:MOIS(3),montant:20000,statut:'sur'}]);
+  expect(m.find(x=>x.id==='v3')?.origines).toEqual([
+    {periodeDebut:MOIS(3),montant:7768,statut:'sur'},
+    {periodeDebut:MOIS(4),montant:32232,statut:'non-confirme'},
+  ]);
+  expect(r.periodes[4]?.report.total).toBe(71160);
+});
+
+it('les ajustements signés de deux déclarations imbriquées restent distincts et ne sont utilisés qu’à leur date',()=>{
+  const jeu=jeuDeDepart({deplacements:[
+    deplacement('v1','2027-04-10',30000,RESTE_LIBRE,A),
+    deplacement('v2','2027-04-17',40000,RESTE_LIBRE,A),
+    deplacement('v3','2027-04-25',10000,RESTE_LIBRE,A),
+  ],deplacementsDistincts:['v1','v2','v3']});
+  const d2=declaration('d2',MOIS(2),60000,-4464,{faiteLe:'2027-04-15T10:00:00Z'});
+  const d3=declaration('d3',MOIS(3),100000,7768,{faiteLe:'2027-04-20T10:00:00Z'});
+  const r=calculerBilansAvecEpargne(jeu.f,jeu.b,{declarations:[d2,d3]}, {},{jusquau:FIN(4),aujourdhui:FIN(4)});
+  const m=r.periodes[3]?.budgets.deplacements.liste;
+  expect(m?.find(x=>x.id==='v1')?.origines).toEqual([{periodeDebut:MOIS(1),montant:30000,statut:'non-confirme'}]);
+  expect(m?.find(x=>x.id==='v2')?.origines).toEqual([
+    {periodeDebut:MOIS(2),montant:7768,statut:'sur'},
+    {periodeDebut:MOIS(3),montant:32232,statut:'sur'},
+  ]);
+  expect(m?.find(x=>x.id==='v3')?.origines).toEqual([{periodeDebut:MOIS(3),montant:10000,statut:'sur'}]);
+  expect(r.periodes[3]?.report.total).toBe(52232);
+});
+
+it('trois déclarations imbriquées ne changent pas le versement effectué avant leurs trois dates',()=>{
+  const jeu=jeuDeDepart({deplacements:[deplacement('v','2027-05-10',30000,RESTE_LIBRE,A)]});
+  const ds=[
+    declaration('d2',MOIS(2),64464,0,{faiteLe:'2027-05-12T10:00:00Z'}),
+    declaration('d3',MOIS(3),96696,0,{faiteLe:'2027-05-15T10:00:00Z'}),
+    declaration('d4',MOIS(4),128928,0,{faiteLe:'2027-05-20T10:00:00Z'}),
+  ];
+  const r=calculerBilansAvecEpargne(jeu.f,jeu.b,{declarations:ds}, {},{jusquau:FIN(5),aujourdhui:FIN(5)});
+  expect(r.periodes[4]?.budgets.deplacements.liste.find(x=>x.id==='v')?.origines).toEqual([{periodeDebut:MOIS(1),montant:30000,statut:'non-confirme'}]);
+  expect(r.periodes[4]?.report.total).toBe(131160);
+});
+
+it('deux déclarations exactes faites hors ordre ne réattribuent pas les mouvements antérieurs',()=>{
+  const jeu=jeuDeDepart({deplacements:[
+    deplacement('v1','2027-04-10',30000,RESTE_LIBRE,A),
+    deplacement('v2','2027-04-17',20000,RESTE_LIBRE,A),
+    deplacement('v3','2027-04-25',10000,RESTE_LIBRE,A),
+  ],deplacementsDistincts:['v1','v2','v3']});
+  const d2=declaration('d2',MOIS(2),64464,0,{faiteLe:'2027-04-20T10:00:00Z'});
+  const d3=declaration('d3',MOIS(3),96696,0,{faiteLe:'2027-04-15T10:00:00Z'});
+  const r=calculerBilansAvecEpargne(jeu.f,jeu.b,{declarations:[d2,d3]}, {},{jusquau:FIN(4),aujourdhui:FIN(4)});
+  const m=r.periodes[3]?.budgets.deplacements.liste;
+  expect(m?.find(x=>x.id==='v1')?.origines).toEqual([{periodeDebut:MOIS(1),montant:30000,statut:'non-confirme'}]);
+  expect(m?.find(x=>x.id==='v2')?.origines).toEqual([{periodeDebut:MOIS(3),montant:20000,statut:'sur'}]);
+  expect(m?.find(x=>x.id==='v3')?.origines).toEqual([{periodeDebut:MOIS(3),montant:10000,statut:'sur'}]);
+  expect(r.periodes[3]?.report.total).toBe(68928);
+});
+
+it('un bloc public à zéro avant une déclaration négative garde les morceaux encore présents à cette date',()=>{
+  const B:ExtremiteDeplacement={genre:'epargne',compteId:'B'};
+  const jeu=jeuDeDepart({deplacements:[
+    deplacement('v1','2027-03-10',60000,RESTE_LIBRE,A),
+    deplacement('v2','2027-04-10',2000,RESTE_LIBRE,B),
+  ],deplacementsDistincts:['v1','v2']});
+  const d2=declaration('d2',MOIS(2),60000,-4464,{faiteLe:'2027-04-15T10:00:00Z'});
+  const r=calculerBilansAvecEpargne(jeu.f,jeu.b,{declarations:[d2]}, {},{jusquau:FIN(4),aujourdhui:FIN(4)});
+  const m=r.periodes.flatMap(p=>p.budgets.deplacements.liste);
+  expect(m.find(x=>x.id==='v1')?.origines).toEqual([
+    {periodeDebut:MOIS(1),montant:32232,statut:'non-confirme'},
+    {periodeDebut:MOIS(2),montant:27768,statut:'sur'},
+  ]);
+  expect(m.find(x=>x.id==='v2')?.origines).toEqual([{periodeDebut:MOIS(2),montant:2000,statut:'sur'}]);
+  expect(r.periodes[3]?.report.total).toBe(62464);
+});

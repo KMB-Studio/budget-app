@@ -101,3 +101,61 @@ it('1000 chaînes à ajustement signé, avant et après une déclaration tardive
     if(r.periodes[3]?.budgets.deplacements.epargneNonConfirmee!==premier+deMars)throw Error('Chaîne '+i+' : stock non confirmé différent');
   }
 },300000);
+
+it('1000 chaînes à deux déclarations imbriquées dans l’ordre réel, ajustements signés et dates distinctes',()=>{
+  let seed=0x49207ef;
+  const hasard=(n:number)=>{seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return (seed>>>0)%n;};
+  for(let i=0;i<1000;i++){
+    const a2=hasard(10001)-5000,a3=hasard(10001)-5000;
+    const moisD3=4+hasard(2);
+    const stock:Part[]=[1,2,3].map(mois=>({mois,montant:32232}));
+    const actifs=new Set<number>();
+    const ds:Deplacement[]=[];
+    const originesAttendues=new Map<string,(string|number)[][]>();
+    let sorti=0,nonConfirme=0;
+    const verser=(mois:number,jour:number)=>{
+      const montant=1+hasard(10000),id='v-'+mois+'-'+jour;
+      ds.push(deplacement(id,MOIS(mois).slice(0,7)+'-'+jour,montant,RESTE_LIBRE,A));
+      sorti+=montant;
+      stock.sort((x,y)=>Number(actifs.has(x.mois))-Number(actifs.has(y.mois))||x.mois-y.mois);
+      let reste=montant;const pris=new Map<number,number>();
+      for(const p of stock){
+        const part=Math.min(reste,p.montant);
+        if(part===0)continue;
+        reste-=part;p.montant-=part;pris.set(p.mois,(pris.get(p.mois)??0)+part);
+        if(p.mois!==2&&p.mois!==3)nonConfirme+=part;
+      }
+      if(reste!==0)throw Error('Mouvement non couvert dans le modèle indépendant');
+      originesAttendues.set(id,[...pris].sort((a,b)=>a[0]-b[0]).map(([m,n])=>[MOIS(m),n,m===2||m===3?'sur':'non-confirme']));
+    };
+    const declarer=(periode:number,ajustement:number)=>{
+      // Calcul indépendant : ni groupe, ni clé du moteur ; seulement les
+      // parts libres de la période déclarée et des mois qui la précèdent.
+      let montant=ajustement;
+      for(const p of stock)if(p.mois<=periode){montant+=p.montant;p.montant=0;}
+      if(montant<=0)throw Error('Bloc non positif dans ce modèle');
+      stock.push({mois:periode,montant});actifs.add(periode);
+    };
+    const totaux=[32232,64464+a2,96696+a2+a3];
+    for(let mois=4;mois<=5;mois++){
+      verser(mois,10);
+      if(mois===4)declarer(2,a2);
+      verser(mois,17);
+      if(mois===moisD3)declarer(3,a3);
+      verser(mois,25);
+      stock.push({mois,montant:32232});
+      totaux.push(mois*32232+a2+a3-sorti);
+      // Le stock chronologique n'inclut pas encore l'ajustement à venir.
+      if(somme(stock)+(mois<moisD3?a3:0)!==totaux[mois-1])throw Error('Écart du modèle indépendant');
+    }
+    const j=jeuDeDepart({deplacements:ds,deplacementsDistincts:ds.map(x=>x.id)});
+    const d2=declaration('d2',MOIS(2),64464+a2,a2,{faiteLe:'2027-04-15T10:00:00Z'});
+    const d3=declaration('d3',MOIS(3),96696+a2+a3,a3,{faiteLe:MOIS(moisD3).slice(0,7)+'-20T10:00:00Z'});
+    const r=calculerBilansAvecEpargne(j.f,j.b,{declarations:[d2,d3]}, {},{jusquau:FIN(5),aujourdhui:FIN(5)});
+    for(const d of r.periodes.flatMap(p=>p.budgets.deplacements.liste)){
+      expect(d.origines.map(x=>[x.periodeDebut,x.montant,x.statut]),'Chaîne '+i+' '+d.id).toEqual(originesAttendues.get(d.id));
+    }
+    expect(r.periodes.map(p=>p.report.total),'Chaîne '+i+' : total').toEqual(totaux);
+    expect(r.periodes[4]?.budgets.deplacements.epargneNonConfirmee,'Chaîne '+i+' : stock non confirmé').toBe(nonConfirme);
+  }
+},300000);

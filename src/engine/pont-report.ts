@@ -24,7 +24,12 @@ export class PontOriginesReport {
   // Un morceau en attente d'une déclaration soutenue conserve son origine
   // propre et, séparément, le rang du bloc public auquel il appartient.
   private readonly pas: number;
-  private ombres = new Map<number, { morceaux: Morceau[]; ajustement: Centimes }>();
+  private ombres = new Map<number, {
+    morceaux: Morceau[];
+    ajustement: Centimes;
+    parent: number | null;
+    reliquatNegatif: Centimes;
+  }>();
   private readonly index: Map<DateCivile, number>;
   private readonly datesDeclarations: readonly (DateCivile | undefined)[];
   private readonly certainesParRang: readonly boolean[];
@@ -92,6 +97,38 @@ export class PontOriginesReport {
     return natureDe(m) === BUDGET && suresBudgets[rang] === true;
   }
 
+  /** Un bloc déclaré plus tard peut contenir un bloc antérieur encore
+   * en attente. Chaque morceau reste rattaché à sa PROCHAINE déclaration ;
+   * la racine est le bloc représenté dans le report historique. */
+  private racine(groupe: number): number {
+    let n=groupe;
+    for(;;){
+      const parent=this.ombres.get(n)?.parent;
+      if(parent===null||parent===undefined)return n;
+      n=parent;
+    }
+  }
+
+  private appartient(groupe: number,cible: number): boolean {
+    let n=groupe;
+    for(;;){
+      if(n===cible)return true;
+      const parent=this.ombres.get(n)?.parent;
+      if(parent===null||parent===undefined)return false;
+      n=parent;
+    }
+  }
+
+  private totauxRacines(): Map<number,Centimes> {
+    const totaux=new Map<number,Centimes>();
+    for(const [groupe,ombre] of this.ombres){
+      const racine=this.racine(groupe);
+      const montant=sommeMorceaux(ombre.morceaux)+ombre.ajustement+ombre.reliquatNegatif;
+      totaux.set(racine,(totaux.get(racine)??0)+montant);
+    }
+    return totaux;
+  }
+
   commencer(debut: DateCivile): Morceau[] {
     if (this.etape.done || this.etape.value.debut !== debut) {
       throw new ErreurMoteur('Le calendrier des origines et celui du report diffèrent.');
@@ -100,60 +137,115 @@ export class PontOriginesReport {
     if (detail!==undefined) {
       const groupe=this.index.get(detail.debut);
       if (groupe!==undefined && (this.datesDeclarations[groupe]??debut)>debut) {
-        // Cas soutenu, sans écart ni déficit ; si un autre bloc en attente
-        // intervient, sa propre chronologie demande un modèle plus général.
-        const recouvrement=detail.avant.some(p=>this.ombres.has(this.index.get(p.origine)??-1));
-        if(!recouvrement) {
-          const ombre=detail.avant.map(p=>{
-            const rang=this.index.get(p.origine);
-            if(rang===undefined)throw new ErreurMoteur('Origine du report inconnue.');
+        const date=this.datesDeclarations[groupe]!;
+        const totaux=this.totauxRacines();
+        const enfants:number[]=[];
+        const ombre:Morceau[]=[];
+        let possible=true;
+        for(const p of detail.avant){
+          const rang=this.index.get(p.origine);
+          if(rang===undefined)throw new ErreurMoteur('Origine du report inconnue.');
+          if(this.ombres.has(rang)){
+            // Un enfant doit correspondre intégralement à la part publique et
+            // une déclaration postérieure du sous-arbre peut être absorbée
+            // par le parent plus tôt uniquement sans ajustement encore futur.
+            // Les écarts, l'absorption et l'ordre inverse avec ajustement
+            // futur restent hors de ce modèle provisoire.
+            const ajustementFutur=[...this.ombres].some(([n,o])=>this.appartient(n,rang)&&
+              (this.datesDeclarations[n]??date)>date&&(o.ajustement!==0||o.reliquatNegatif!==0));
+            if(this.racine(rang)!==rang || p.statut!=='sur' || totaux.get(rang)!==p.montant ||
+              ajustementFutur){possible=false;break;}
+            enfants.push(rang);
+          }else{
             const nature=p.statut==='sur'?REPORTE_SUR:
               this.datesDeclarations[rang]!==undefined?PROPRE:REPORTE_NON_CONFIRME;
-            return {origine:this.cle(rang,nature,groupe),montant:p.montant};
-          });
-          this.ombres.set(groupe,{morceaux:ombre,ajustement:detail.ajustement});
+            ombre.push({origine:this.cle(rang,nature,groupe),montant:p.montant});
+          }
+        }
+        if(possible){
+          this.ombres.set(groupe,{morceaux:ombre,ajustement:detail.ajustement,parent:null,reliquatNegatif:0});
+          for(const enfant of enfants)this.ombres.get(enfant)!.parent=groupe;
         }
       }
     }
-    // Un bloc public qui ne correspond plus à son ombre (absorption,
-    // écart ou recouvrement) ne peut pas être déroulé avec ce modèle.
-    for(const [groupe,ombre] of this.ombres){
-      const montant=sommeMorceaux(ombre.morceaux)+ombre.ajustement;
-      if((this.datesDeclarations[groupe]??debut)<=debut || montant<=0 ||
-        !this.etape.value.entrant.some(p=>p.origine===this.debuts[groupe]&&p.statut==='sur'&&p.montant===montant))this.ombres.delete(groupe);
+    // Ne dérouler qu'un bloc public dont la décomposition est entièrement
+    // réconciliée. Un enfant peut avoir échu sans fait le jour même : sa
+    // propre déclaration sera appliquée ci-dessous, sans perdre son parent.
+    const totaux=this.totauxRacines();
+    const abandonnes=new Set<number>();
+    for(const [groupe,montant] of totaux){
+      const partsPubliques=this.etape.value.entrant.filter(p=>p.origine===this.debuts[groupe]);
+      // Un bloc public nul peut encore avoir des morceaux historiques avant
+      // l'ajustement à venir. L'absence de part publique n'est alors pas
+      // l'absence de provenance. Un déficit entrant reste un cas distinct.
+      const concorde=!this.etape.value.entrantInconnu&&(montant===0?partsPubliques.length===0:
+        montant>0&&partsPubliques.some(p=>p.statut==='sur'&&p.montant===montant));
+      if(!concorde)abandonnes.add(groupe);
     }
+    const parRacine=new Map<number,Morceau[]>();
+    const aSupprimer:number[]=[];
+    for(const [groupe,ombre] of this.ombres){
+      const racine=this.racine(groupe);
+      if(abandonnes.has(racine))aSupprimer.push(groupe);
+      else{
+        const parts=parRacine.get(racine);
+        if(parts===undefined)parRacine.set(racine,[...ombre.morceaux]);
+        else for(const m of ombre.morceaux)parts.push(m);
+      }
+    }
+    for(const groupe of aSupprimer)this.ombres.delete(groupe);
     const entrants = this.etape.value.entrant
       .filter(p => p.montant > 0 && (p.statut === 'sur' || p.statut === 'non-confirme'))
       .flatMap(p => {
         const rang = this.index.get(p.origine);
         if (rang === undefined) throw new ErreurMoteur('Une part du report a une période inconnue.');
-        const ombre=this.ombres.get(rang);
-        if(p.statut==='sur' && ombre!==undefined) return ombre.morceaux;
+        const ombre=parRacine.get(rang);
+        if(p.statut==='sur' && ombre!==undefined) return ombre;
         return [{ origine: this.cle(rang, p.statut === 'sur' ? REPORTE_SUR : REPORTE_NON_CONFIRME), montant: p.montant }];
       });
-    this.indexEntrant = new Map(entrants.map(m => [m.origine,m.montant]));
-    return fusionnerMorceaux(entrants);
+    for(const [groupe,montant] of totaux){
+      if(montant===0&&!abandonnes.has(groupe)){
+        for(const m of parRacine.get(groupe)??[])entrants.push(m);
+      }
+    }
+    const resultat=this.actualiserLibre(fusionnerMorceaux(entrants),debut);
+    this.indexEntrant = new Map(resultat.map(m => [m.origine,m.montant]));
+    return resultat;
   }
 
   /** Une déclaration faite avant le mouvement confirme uniquement le bloc
-   * encore au reste libre. À date égale, même convention que surePourOrdre :
-   * l'heure du déplacement n'est pas connue. */
+   * encore au reste libre. Les enfants échus sont actualisés avant leurs
+   * parents, sans appliquer par avance l'ajustement du parent. À date
+   * égale le rang des périodes départage, pas une heure réelle. */
   actualiserLibre(morceaux: Morceau[],jour: DateCivile): Morceau[] {
-    const echues=[...this.ombres].filter(([groupe])=>(this.datesDeclarations[groupe]??jour)<=jour);
+    if(this.ombres.size===0)return morceaux;
+    const echues=[...this.ombres].filter(([groupe])=>(this.datesDeclarations[groupe]??jour)<=jour)
+      .sort(([a],[b])=>(this.datesDeclarations[a]??jour).localeCompare(this.datesDeclarations[b]??jour)||a-b);
     if(echues.length===0)return morceaux;
-    const aConfirmer=new Map(echues.map(([groupe,ombre])=>[groupe,ombre.ajustement]));
-    const restent:Morceau[]=[];
-    for(const m of morceaux){
-      const groupe=this.groupeDe(m);
-      if(aConfirmer.has(groupe))aConfirmer.set(groupe,aConfirmer.get(groupe)!+m.montant);
-      else restent.push(m);
-    }
-    for(const [groupe,montant] of aConfirmer){
-      // L'ajustement n'entre dans le stock chronologique qu'à la déclaration.
-      // Un reliquat négatif ne constitue jamais un morceau à dépenser ;
-      // le report conservera le déficit via son équation de conservation.
-      if(montant>0)restent.push({origine:this.cle(groupe,REPORTE_SUR),montant});
-      this.ombres.delete(groupe);
+    let restent=morceaux;
+    for(const [groupe,ombre] of echues){
+      if(!this.ombres.has(groupe))continue; // déjà absorbé par un parent déclaré plus tôt
+      const sousArbre=new Set<number>();
+      let montant=0;
+      for(const [n,o] of this.ombres){
+        if(this.appartient(n,groupe)){
+          sousArbre.add(n);
+          montant+=o.ajustement+o.reliquatNegatif;
+        }
+      }
+      const autres:Morceau[]=[];
+      for(const m of restent){
+        if(sousArbre.has(this.groupeDe(m)))montant+=m.montant;
+        else autres.push(m);
+      }
+      // Un reliquat négatif n'est pas un morceau utilisable. Si un parent
+      // reste en attente, il le porte séparément jusqu'à sa déclaration ;
+      // le report historique garde toujours l'ajustement original.
+      const parent=ombre.parent===null?undefined:this.ombres.get(ombre.parent);
+      if(montant>0)autres.push({origine:this.cle(groupe,REPORTE_SUR,ombre.parent??-1),montant});
+      else if(montant<0&&parent!==undefined)parent.reliquatNegatif+=montant;
+      for(const n of sousArbre)this.ombres.delete(n);
+      restent=autres;
     }
     return fusionnerMorceaux(restent);
   }
@@ -182,8 +274,7 @@ export class PontOriginesReport {
       if(ombre===undefined)sansOmbre.push(m);else ombre.morceaux.push(m);
     }
     const blocs:PartReport[]=[];
-    for(const [groupe,ombre] of this.ombres){
-      const montant=sommeMorceaux(ombre.morceaux)+ombre.ajustement;
+    for(const [groupe,montant] of this.totauxRacines()){
       if(montant!==0)blocs.push({origine:this.debuts[groupe]!,montant,statut:montant>0?'sur':'deficit'});
     }
     const partition = entrantInconnu ? undefined : [
