@@ -27,6 +27,13 @@ export type MouvementEpargne = MouvementCommun & (
   | { type: 'versement' | 'apport'; compteId?: string }
   | { type: 'interne'; deCompteId: string; versCompteId: string }
 );
+/** Événement de provenance seulement : le paiement direct a déjà été compté sur sa ligne. */
+export interface VersementOrigineEpargne {
+  id: string;
+  date: DateCivile;
+  montant: Centimes;
+  compteId?: string;
+}
 export interface RentreePourEpargne { id: string; date: DateCivile; montant: Centimes; realise: boolean }
 export interface OptionsSituationEpargne {
   dateDuCalcul: DateCivile;
@@ -40,9 +47,12 @@ export interface OptionsSituationEpargne {
   ecartNonResolu?: boolean;
 }
 export interface AvertissementEpargne {
-  code: 'A2' | 'K9' | 'stock-negatif' | 'soldes-meme-jour' | 'rang-ambigu' | 'stock-ambigu' | 'stock-inconnu' | 'date-future' | 'avant-suivi' | 'compte-inconnu' | 'compte-ferme';
+  code: 'A2' | 'K9' | 'stock-negatif' | 'soldes-meme-jour' | 'rang-ambigu' | 'stock-ambigu' | 'stock-inconnu' | 'date-future' | 'avant-suivi' | 'compte-inconnu' | 'compte-ferme' | 'ordre-mouvement-solde' | 'stock-provenance';
   compteId?: string;
   mouvementId?: string;
+  soldeId?: string;
+  /** Borne basse attribuable à ce compte par les seuls faits réels (R-C9). */
+  montantSuiviMinimum?: Centimes;
   montant?: Centimes;
   date?: DateCivile;
 }

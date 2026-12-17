@@ -1,6 +1,5 @@
 // Temps 2C-3 : observations d'épargne issues des mêmes faits que les trois montants.
 // La projection ne crée ni versement synthétique supplémentaire ni correction.
-import { lireCleEcheance } from './echeances.ts';
 import { ajouterFiabilite, calculerBilansAvecFiabilite, faitEpargneEstRealise } from './fiabilite.ts';
 import { calculerBilansAvecBudgets } from './budgets.ts';
 import { PontOriginesReport } from './pont-report.ts';
@@ -10,7 +9,7 @@ import type { FaitsMoteur, OptionsCalcul, RealiteDuFait } from './types.ts';
 import type { FaitsBudgets } from './budgets-types.ts';
 import type { FaitsReport, OptionsReport } from './report-types.ts';
 import type { OptionsFiabilite, ResultatFiabilite } from './fiabilite-types.ts';
-import type { FaitsEpargne, MouvementEpargne, RentreePourEpargne, SituationEpargne } from './epargne-types.ts';
+import type { FaitsEpargne, MouvementEpargne, RentreePourEpargne, SituationEpargne, VersementOrigineEpargne } from './epargne-types.ts';
 
 export interface ResultatAvecEpargne extends ResultatFiabilite {
   /** Information à la date du calcul. Sans date ou sans période correspondante, inconnue. */
@@ -27,27 +26,56 @@ export function calculerBilansAvecEpargne(
   optionsFiabilite: OptionsFiabilite = {},
 ): ResultatAvecEpargne {
   let base = calculerBilansAvecFiabilite(faits, faitsBudgets, faitsReport, options, optionsReport, optionsFiabilite);
+  const aujourdhui = options.aujourdhui;
+  const mouvements: MouvementEpargne[] = [];
+  const rentrees: RentreePourEpargne[] = [];
+  const versementsDirects: VersementOrigineEpargne[] = [];
+  // La nature effectivement retenue par le moteur (et non celle supposée par
+  // un identifiant) ; les lignes purement informatives n'impliquent aucun flux.
+  if (aujourdhui !== undefined) {
+    const natures = new Map<string, 'revenu' | 'epargne'>();
+    for (const p of base.periodes) for (const l of p.lignes) {
+      if (!l.informative && (l.nature === 'revenu' || l.nature === 'epargne')) {
+        for (const id of l.versementIds) natures.set(id,l.nature);
+      }
+    }
+    for (const v of faits.versements ?? []) {
+      if (v.dateReelle < faits.debutSuivi) continue;
+      const nature = natures.get(v.id);
+      if (nature === undefined) continue;
+      const realite: RealiteDuFait = nature === 'revenu'
+        ? { nature, sens: 'entree' }
+        : { nature, sens: 'sortie', ...(v.compteEpargneId === undefined ? {} : { compteId: v.compteEpargneId }) };
+      const commun = { id: 'versement:' + v.id, date: v.dateReelle, montant: v.montant,
+        realise: faitEpargneEstRealise(v.dateReelle, v.montant, v.paiementAnticipe, aujourdhui, realite) };
+      if (nature === 'revenu') rentrees.push(commun);
+      else {
+        const compte = v.compteEpargneId === undefined ? {} : { compteId: v.compteEpargneId };
+        mouvements.push({ ...commun, type: 'versement', ...compte });
+        // Un paiement direct réalise déjà la ligne d'épargne : le registre
+        // transporte sa provenance, mais ne crée PAS un second déplacement.
+        if (commun.realise) versementsDirects.push({ id: commun.id, date: commun.date, montant: commun.montant, ...compte });
+      }
+    }
+  }
   // Première passe : les montants des périodes, indépendants du choix de leurs origines.
   // Deuxième passe : le report et les mouvements avancent ensemble, période par période.
   // Sans mouvement le chemin déjà validé reste inchangé.
-  if ((faitsBudgets.deplacements ?? []).some(d => d.annule !== true && (d.de.genre === 'reste-libre' || d.vers.genre === 'reste-libre'))) {
+  if (versementsDirects.length > 0 || (faitsBudgets.deplacements ?? []).some(d => d.annule !== true && (d.de.genre === 'reste-libre' || d.vers.genre === 'reste-libre'))) {
     const pont = new PontOriginesReport(base, faitsReport, optionsReport);
-    const budgets = calculerBilansAvecBudgets(faits, faitsBudgets, options, pont);
+    const budgets = calculerBilansAvecBudgets(faits, faitsBudgets, options, pont, versementsDirects);
     if (budgets.periodes.length !== base.periodes.length || budgets.periodes.some((p,i) =>
       p.periode.debut !== base.periodes[i]?.periode.debut || p.resteLibre !== base.periodes[i]?.resteLibre || p.aVerifier !== base.periodes[i]?.aVerifier)) {
       throw new ErreurMoteur('Le choix des origines ne doit jamais modifier le calcul des montants.');
     }
     base = ajouterFiabilite(budgets, { faits, faitsBudgets, options }, faitsReport, optionsReport, optionsFiabilite, pont.partitions);
   }
-  const aujourdhui = options.aujourdhui;
   const courant = base.periodes.find(({ periode: p }) =>
     aujourdhui !== undefined && p.debut <= aujourdhui && aujourdhui < p.fin && !p.previsionnelle);
   if (!courant || aujourdhui === undefined) {
     return { ...base, situationEpargne: null };
   }
 
-  const mouvements: MouvementEpargne[] = [];
-  const rentrees: RentreePourEpargne[] = [];
   for (const d of faitsBudgets.deplacements ?? []) {
     if (d.annule === true || d.date < faits.debutSuivi) continue;
     if (d.de.genre !== 'epargne' && d.vers.genre !== 'epargne') continue;
@@ -66,20 +94,6 @@ export function calculerBilansAvecEpargne(
       const compte = d.de.genre === 'epargne' ? d.de : d.vers.genre === 'epargne' ? d.vers : undefined;
       mouvements.push({ ...commun, type: apport ? 'apport' : 'versement', ...(compte?.compteId === undefined ? {} : { compteId: compte.compteId }) });
     }
-  }
-  const regles = new Map(faits.regles.map(r => [r.id, r]));
-  for (const v of faits.versements ?? []) {
-    if (v.dateReelle < faits.debutSuivi) continue;
-    const cle = v.echeanceCle === null ? null : lireCleEcheance(v.echeanceCle);
-    const nature = cle === null ? v.nature : regles.get(cle.regleId)?.nature ?? v.nature;
-    if (nature !== 'epargne' && nature !== 'revenu') continue;
-    const realite: RealiteDuFait = nature === 'revenu'
-      ? { nature, sens: 'entree' }
-      : { nature, sens: 'sortie', ...(v.compteEpargneId === undefined ? {} : { compteId: v.compteEpargneId }) };
-    const commun = { id: 'versement:' + v.id, date: v.dateReelle, montant: v.montant,
-      realise: faitEpargneEstRealise(v.dateReelle, v.montant, v.paiementAnticipe, aujourdhui, realite) };
-    if (nature === 'revenu') rentrees.push(commun);
-    else mouvements.push({ ...commun, type: 'versement', ...(v.compteEpargneId === undefined ? {} : { compteId: v.compteEpargneId }) });
   }
   for (const r of faits.rentreesOccasionnelles ?? []) {
     if (r.dateReelle < faits.debutSuivi) continue;

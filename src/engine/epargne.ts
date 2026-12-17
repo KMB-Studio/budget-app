@@ -1,6 +1,7 @@
 // 2C-3, V1–V6 / M2–M3 : modèle pur des observations et mouvements d'épargne.
 // Aucun de ces résultats n'est une entrée du calcul du reste libre.
 import { ErreurMoteur, verifierCentimes } from './erreurs.ts';
+import { controlerStockSuivi, type ObservationPourControle } from './epargne-controle-stock.ts';
 import { estDateValide, type DateCivile } from './dates.ts';
 import type { Centimes } from './types.ts';
 import type { AvertissementEpargne, CompteEpargne, FaitsEpargne, MontantDepart, MouvementEpargne, OptionsSituationEpargne, RapprochementEpargne, RentreePourEpargne, SituationCompteEpargne, SituationEpargne, SoldeEpargne } from './epargne-types.ts';
@@ -96,6 +97,7 @@ export function calculerSituationEpargne(faits:FaitsEpargne, mouvements:readonly
   for(const m of reels){const references=m.type==='interne'?[m.deCompteId,m.versCompteId]:m.compteId===undefined?[]:[m.compteId];for(const ref of references)if(!ids.has(ref))avertissements.push({code:'compte-inconnu',compteId:ref,mouvementId:m.id});}
   const rIds=new Set<string>();for(const r of rentrees){id(r.id,rIds,'Rentrée');date(r.date);montant(r.montant,'positif');if(typeof r.realise!=='boolean')throw new ErreurMoteur('Rentrée : état réel obligatoire.');}
   const candidates:Baisse[]=[];const sorties:SituationCompteEpargne[]=[];
+  const observations: ObservationPourControle[] = [];
   const calendrier=[...new Set(o.periodesRestantes??[])].sort();for(const d of calendrier)date(d);
   for(const c of comptes){
     const soldes=c.soldes.map(s=>({...s})).sort(ordreSolde);const nets=netsDuCompte(c.id,reels,ids);
@@ -116,7 +118,12 @@ export function calculerSituationEpargne(faits:FaitsEpargne, mouvements:readonly
       if(before===null)avertissements.push({code:'stock-inconnu',compteId:c.id,mouvementId:sortie.id,date:sortie.date});
       else {const manque=Math.max(0,-sortie.montant-Math.max(0,before));if(manque>0)avertissements.push({code:'A2',compteId:c.id,mouvementId:sortie.id,montant:manque,date:sortie.date});}
     }
-    const passees=dates.filter(d=>d<=o.dateDuCalcul);let variation:SituationCompteEpargne['variation']={montant:null,expliquee:null,nonExpliquee:null};
+    const passees=dates.filter(d=>d<=o.dateDuCalcul);
+    for (const d of passees) {
+      const solde = observationDuJour(soldes,d);
+      if (solde !== null) observations.push({ compteId: c.id, solde });
+    }
+    let variation:SituationCompteEpargne['variation']={montant:null,expliquee:null,nonExpliquee:null};
     for(let i=1;i<passees.length;i++){const a=observationDuJour(soldes,passees[i-1]!);const b=observationDuJour(soldes,passees[i]!);variation=comparerVariation(a,b,nets);if(a&&b&&variation.nonExpliquee!==null&&variation.nonExpliquee<0)candidates.push({compteId:c.id,soldeId:b.id,debut:a.date,fin:b.date,montant:-variation.nonExpliquee});}
     const reserve=somme(c.reserves.map(r=>r.montant));const nonCouvert=valeur===null?null:Math.max(0,reserve-Math.max(0,valeur));
     if(nonCouvert!==null&&nonCouvert>0)avertissements.push({code:'K9',compteId:c.id,montant:nonCouvert});
@@ -130,6 +137,7 @@ export function calculerSituationEpargne(faits:FaitsEpargne, mouvements:readonly
     });
     sorties.push({id:c.id,libelle:c.libelle,mode:c.mode,ferme,historiqueSoldes:soldes,dernierSoldeDeclare:dernier,solde:valeur,natureSolde:valeur===null?'inconnu':c.mode==='soldes'?'declare':'calcule',reserve,libre,variation,cibles});
   }
+  avertissements.push(...controlerStockSuivi(ids,reels,observations));
   const periode=reels.filter(m=>m.date>=o.periodeDebut&&m.date<o.periodeFin);const misDeCotePeriode=somme(periode.filter(m=>m.type==='versement').map(m=>m.montant));const apportsPeriode=somme(periode.filter(m=>m.type==='apport').map(m=>m.montant));
   return {comptes:sorties,totalEpargne:sorties.length&&sorties.every(c=>c.solde!==null)?somme(sorties.map(c=>c.solde!)):null,misDeCotePeriode,apportsPeriode,economiesPeriode:periode.length?somme([misDeCotePeriode,-apportsPeriode]):null,avertissements,rapprochements:rapprochements(candidates,reels,rentrees.filter(r=>r.realise&&r.date<=o.dateDuCalcul)),...lireMontantsDepart(faits,o)};
 }

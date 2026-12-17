@@ -66,3 +66,48 @@ describe('2C-3 — D-C8 et M3 : simples candidats, jamais correction',()=>{
  it('ambiguïté mutuelle : aucun candidat privilégié',()=>{const r=calc([compte('A',null)],[sortie('d',30000,'A')],[rentree,{...rentree,id:'r2'}]);expect(r.rapprochements).toHaveLength(2);expect(r.rapprochements.every(x=>x.ambigu)).toBe(true);});
  it('revenu prévu, date différente et transfert interne exclus',()=>{expect(calc([compte('A',null),compte('B',null)],[sortie('d',30000,'A'),interne('i',30000,'A','B')],[{...rentree,realise:false},{...rentree,id:'r2',date:'2027-01-11'}]).rapprochements).toEqual([]);});
 });
+
+describe('R-C9 : l’observation ne réécrit pas les parts suivies', () => {
+  const nouveauSolde = (id: string, montant: number, jour = '2027-01-25') => ({
+    id, montant, date: jour, rang: 2,
+  });
+  const incoherences = (r: ReturnType<typeof calc>) => r.avertissements.filter(a => a.code === 'stock-provenance');
+  it('un solde déclaré de 100 € après 300 € versés révèle un écart de 200 €', () => {
+    const a=compte('A',null,'soldes');a.soldes=[nouveauSolde('s',10000)];
+    const r=calc([a],[entree('v',30000,'A')]);
+    expect(incoherences(r)).toEqual([{code:'stock-provenance',compteId:'A',date:'2027-01-25',soldeId:'s',montant:20000,montantSuiviMinimum:30000}]);
+    expect(c(r,'A').solde).toBe(10000);expect(r.misDeCotePeriode).toBe(30000);
+  });
+  it('les parts identifiées suivent le transfert interne, pas le solde de référence', () => {
+    const a=compte('A',0,'virements'),b=compte('B',null,'soldes');b.soldes=[nouveauSolde('b',10000)];
+    const r=calc([a,b],[entree('v',30000,'A'),interne('i',20000,'A','B','2027-01-15')]);
+    expect(incoherences(r)).toEqual([{code:'stock-provenance',compteId:'B',date:'2027-01-25',soldeId:'b',montant:10000,montantSuiviMinimum:20000}]);
+    expect(r.misDeCotePeriode).toBe(30000);expect(r.apportsPeriode).toBe(0);
+  });
+  it('une observation ne supprime pas l’origine : deux soldes invalides restent signalés', () => {
+    const a=compte('A',null,'soldes');a.soldes=[nouveauSolde('s1',10000,'2027-01-20'),{...nouveauSolde('s2',15000),rang:3}];
+    const r=calc([a],[entree('v',30000,'A')]);
+    expect(incoherences(r).map(x=>[x.soldeId,x.montant])).toEqual([['s1',20000],['s2',15000]]);
+  });
+  it('une opération future ou non confirmée ne crée pas de minimum suivi', () => {
+    const a=compte('A',null,'soldes');a.soldes=[nouveauSolde('s',0)];
+    expect(incoherences(calc([a],[entree('f',30000,'A','2027-02-01'),entree('n',30000,'A','2027-01-10',false)]))).toEqual([]);
+  });
+  it('une somme anonyme ne prouve aucun montant localisé dans A ni B', () => {
+    const a=compte('A',null,'soldes'),b=compte('B',null,'soldes');
+    a.soldes=[nouveauSolde('a',0)];b.soldes=[nouveauSolde('b',0)];
+    expect(incoherences(calc([a,b],[entree('v',30000),interne('i',20000,'A','B','2027-01-15')]))).toEqual([]);
+  });
+  it('un versement au même jour que le solde reste ambigu, sans écart inventé', () => {
+    const a=compte('A',null,'soldes');a.soldes=[nouveauSolde('s',10000,'2027-01-10')];
+    const r=calc([a],[entree('v',30000,'A')]);
+    expect(incoherences(r)).toEqual([]);
+    expect(r.avertissements).toContainEqual({code:'ordre-mouvement-solde',compteId:'A',date:'2027-01-10',soldeId:'s'});
+    expect(c(r,'A').solde).toBe(10000);
+  });
+  it('deux opérations du même jour ne prouvent pas un ordre qui n’a pas été saisi', () => {
+    const a=compte('A',null,'soldes');a.soldes=[nouveauSolde('s',10000)];
+    const r=calc([a],[entree('v',30000,'A'),sortie('r',25000,'A')]);
+    expect(incoherences(r)).toEqual([]);
+  });
+});

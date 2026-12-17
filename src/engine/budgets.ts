@@ -25,6 +25,7 @@ import { ajouterJours, comparerDates, estDateValide, libelleDate, type DateCivil
 import { fusionnerMorceaux, libelleEuros, ordreQuiCouvreLeMieux, prelever, sommeMorceaux, type EtatDeBudget, type Morceau } from './deplacements.ts';
 import { lireCleEcheance } from './echeances.ts';
 import { RegistreOriginesEpargne } from './epargne-origines.ts';
+import type { VersementOrigineEpargne } from './epargne-types.ts';
 import type { PontOriginesReport } from './pont-report.ts';
 import { ErreurMoteur, verifierCentimes } from './erreurs.ts';
 import { indexPeriodeContenant } from './periodes.ts';
@@ -915,6 +916,7 @@ function construireModele(
   deplacements: readonly DeplacementLu[],
   dotationsParDebut: Map<string, Centimes>,
   pont?: PontOriginesReport,
+  versementsDirects: readonly VersementOrigineEpargne[] = [],
 ): Modele {
   const periodes = contexte.periodes;
   const debuts = contexte.periodesConnues.map((p) => p.debut);
@@ -1154,12 +1156,16 @@ function construireModele(
     deplacementsParPeriode[index]?.push(deplacement);
   }
 
+  // Les versements réels déjà comptés dans une ligne ne sont que des transferts de provenance.
+  const versementsDirectsParPeriode: VersementOrigineEpargne[][] = periodes.map(() => []);
+  for (const v of versementsDirects) versementsDirectsParPeriode[indexPeriodeContenant(periodes,v.date)]?.push(v);
+
   // 6. Les budgets et les déplacements, période après période, JOUR après jour : des morceaux par période d'origine (M1, M6).
   //    Le même jour, les dépenses passent d'abord (M4) ; l'heure d'un déplacement est inconnue.
   const morceauxParBudget = new Map<string, Morceau[]>();
   let epargne: Morceau[] = [];
   // Chemin historique strictement inchangé sans compte renseigné.
-  const registreEpargne = deplacements.some(d=>!d.annule&&((d.de.genre==='epargne'&&d.de.compteId!==undefined)||(d.vers.genre==='epargne'&&d.vers.compteId!==undefined))) ? new RegistreOriginesEpargne() : null;
+  const registreEpargne = versementsDirects.some(v=>v.compteId!==undefined) || deplacements.some(d=>!d.annule&&((d.de.genre==='epargne'&&d.de.compteId!==undefined)||(d.vers.genre==='epargne'&&d.vers.compteId!==undefined))) ? new RegistreOriginesEpargne() : null;
   const lignesParPeriode: MontantsBudget[][] = periodes.map(() => []);
   const donneesParPeriode: DonneesDeplacements[] = [];
   const surResteLibreParPeriode: Centimes[] = [];
@@ -1255,6 +1261,15 @@ function construireModele(
       epargneNonConfirmeeEntree: 0,
       epargneNonConfirmee: 0,
       sortantsDuResteLibre: [],
+    };
+
+    const appliquerVersementDirect = (v: VersementOrigineEpargne): void => {
+      const prelevement = prelever(resteLibre,v.montant,m=>!estSurePourOrdre(m));
+      resteLibre = prelevement.reste;
+      const deplace = fusionnerMorceaux([...prelevement.pris,{origine:originePropre,montant:prelevement.manque}]);
+      if (registreEpargne !== null) registreEpargne.entrer(v.compteId,deplace);
+      else epargne = fusionnerMorceaux([...epargne,...deplace]);
+      donnees.epargneNonConfirmeeEntree += sommeMorceaux(deplace.filter(m=>!estSure(m)));
     };
 
     const appliquer = (d: DeplacementLu): void => {
@@ -1376,6 +1391,7 @@ function construireModele(
         ...attribuees.filter((a) => a.budgetId !== null).map(dateDe),
         ...(deplacementsParPeriode[index] ?? []).map((d) => d.date),
         ...restitutionsDeLaPeriode.map((x) => x.jour),
+        ...(versementsDirectsParPeriode[index] ?? []).map(v=>v.date),
       ]),
     ].sort();
     for (const jour of jours) {
@@ -1416,6 +1432,11 @@ function construireModele(
         if (prochain !== undefined) {
           appliquer(prochain);
         }
+      }
+      // Convention déterministe, pas une heure réelle : les versements directs
+      // suivent les déplacements explicites du jour. Les montants restent inchangés.
+      for (const v of (versementsDirectsParPeriode[index] ?? []).filter(v=>v.date===jour).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)) {
+        appliquerVersementDirect(v);
       }
       // 3. Puis les remboursements du jour : APRÈS les déplacements, jamais avant (choix prudent : un remboursement ne masque jamais un
       //    déficit réel, K17 reste possible et « je garde » le lève ; l'heure est inconnue).
@@ -1613,7 +1634,7 @@ function chercherTickets(
  * Calcule les périodes (temps 2A) AVEC les budgets et les dépenses (temps 2B-1). Fonction PURE : mêmes faits, mêmes options, même
  * résultat, quel que soit l'ordre des faits. `options.budgetsReserves` est refusé : les dotations viennent des budgets.
  */
-export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: FaitsBudgets, options: OptionsCalcul, pont?: PontOriginesReport): ResultatBudgets {
+export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: FaitsBudgets, options: OptionsCalcul, pont?: PontOriginesReport, versementsDirects: readonly VersementOrigineEpargne[] = []): ResultatBudgets {
   if (options.budgetsReserves !== undefined) {
     throw new ErreurMoteur('Les budgets sont fournis : « budgetsReserves » ne peut pas l\'être aussi (les dotations viennent des budgets).');
   }
@@ -1707,7 +1728,7 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
       dateDesSaisies.get(s.reference) === true ? { ...s, dansLaPremierePeriode: true } : s,
     ),
     controler: (contexte) => {
-      const construit = construireModele(contexte, faits.regles, budgets, bons, depenses, remboursements, confirmations, deplacements, dotationsParDebut, pont);
+      const construit = construireModele(contexte, faits.regles, budgets, bons, depenses, remboursements, confirmations, deplacements, dotationsParDebut, pont, versementsDirects);
       garde.modele = construit;
       garde.rapprochementsDepenses = [...contexte.rapprochementsDepenses];
       garde.premierePeriodeSansPaieRecue = contexte.premierePeriodeSansPaieRecue;
