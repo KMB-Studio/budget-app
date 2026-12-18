@@ -156,21 +156,32 @@ export class PontOriginesReport {
         const totaux=this.totauxRacines();
         const enfants:number[]=[];
         const ombre:Morceau[]=[];
+        // Somme positive future, à isoler seulement si elle explique
+        // intégralement le surplus à vérifier représenté publiquement.
+        const hausses=new Map<number,EvenementDeclaration[]>();
+        let sommeHausses=0;
+        let baisseFuture=false;
         let possible=true;
         for(const p of detail.avant){
           const rang=this.index.get(p.origine);
           if(rang===undefined)throw new ErreurMoteur('Origine du report inconnue.');
           if(this.ombres.has(rang)){
             // Un enfant doit correspondre intégralement à sa part publique.
-            // Seuls les ajustements négatifs futurs sont déroulés dans
-            // l'ordre inverse : ils diminuent le bloc encore libre à leur
-            // date. Une hausse future peut être à vérifier (F-6), donc
-            // reste hors de ce traitement tant que sa provenance n'est pas
-            // entièrement réconciliée.
-            const hausseFuture=[...this.ombres].some(([n,o])=>this.appartient(n,rang)&&
-              o.evenements.some(e=>e.date>date&&e.montant>0));
-            if(this.racine(rang)!==rang || p.statut!=='sur' || totaux.get(rang)!==p.montant ||
-              hausseFuture){possible=false;break;}
+            if(this.racine(rang)!==rang || p.statut!=='sur' || totaux.get(rang)!==p.montant){
+              possible=false;break;
+            }
+            for(const [n,o] of this.ombres){
+              if(!this.appartient(n,rang))continue;
+              for(const e of o.evenements){
+                if(e.date<=date)continue;
+                if(e.montant>0){
+                  const es=hausses.get(n)??[];
+                  es.push(e);hausses.set(n,es);
+                  sommeHausses+=e.montant;
+                }else if(e.montant<0)baisseFuture=true;
+              }
+              if(detail.aVerifier>0&&o.reliquatNegatif!==0)possible=false;
+            }
             enfants.push(rang);
           }else{
             const nature=p.statut==='sur'?REPORTE_SUR:
@@ -178,7 +189,24 @@ export class PontOriginesReport {
             ombre.push({origine:this.cle(rang,nature,groupe),montant:p.montant});
           }
         }
-        if(possible){
+        // F-6 : lorsque tout l'excédent est exactement expliqué par les
+        // hausses descendantes encore futures, sans baisse future mêlée,
+        // le parent confirmé avait ce principal et pas cet excédent. On
+        // garde ce dernier UNIQUEMENT dans la part publique à vérifier.
+        // Si un geste de confirmation d'écart a déjà supprimé cette part,
+        // ou si les montants ne concordent pas, conserver le repli.
+        const surplusPublic=this.etape.value.entrant
+          .filter(p=>p.origine===detail.debut&&p.statut==='a-verifier')
+          .reduce((n,p)=>n+p.montant,0);
+        const surplusReconcilie=detail.aVerifier===0?sommeHausses===0:
+          !baisseFuture&&sommeHausses===detail.aVerifier&&surplusPublic===detail.aVerifier;
+        if(possible&&surplusReconcilie){
+          for(const [n,es] of hausses){
+            const o=this.ombres.get(n)!;
+            // Une hausse isolée est déjà représentée dans le report public.
+            // Son événement reste daté mais ne fournit aucun morceau.
+            o.evenements=o.evenements.map(e=>es.includes(e)?{...e,montant:0}:e);
+          }
           this.ombres.set(groupe,{morceaux:ombre,evenements:[{date,rang:groupe,montant:detail.ajustement}],parent:null,reliquatNegatif:0});
           for(const enfant of enfants)this.ombres.get(enfant)!.parent=groupe;
         }

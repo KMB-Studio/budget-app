@@ -299,7 +299,7 @@ export interface EntreeOriginesReport {
   entrant: PartReport[];
   entrantInconnu: boolean;
   /** Détail interne d'une déclaration soutenue, avant regroupement du report. */
-  declarationPrecedente?: { debut: DateCivile; avant: readonly PartReport[]; ajustement: Centimes };
+  declarationPrecedente?: { debut: DateCivile; avant: readonly PartReport[]; ajustement: Centimes; aVerifier: Centimes };
 }
 
 /** Le même calcul du report peut être conduit pas à pas pendant le calcul des budgets.
@@ -476,14 +476,13 @@ export function* etapesReport(
         const confirme = retenue.montant;
         const garde = confirme > soutenu ? soutenu : confirme;
         // La lecture publique du report conserve son bloc historique. Pour le
-        // pont, une déclaration dont le principal est intégralement soutenu
-        // par les faits (même si le confirmé est supérieur) conserve sa
-        // décomposition AVANT sa date. L'écart reste public et signalé.
-        // On exclut toujours le cas inverse : l'excédent à vérifier ne doit
-        // pas entrer dans cette décomposition disponible.
-        if (avecDetailDeclarations && confirme >= soutenu && soutenu > 0 && calcule > 0 &&
+        // pont, les parts positives soutenues sont une décomposition
+        // candidate AVANT la date. L'excédent éventuel est transmis à part,
+        // sans le rendre utilisable : le pont doit démontrer qu'il peut
+        // isoler exactement cette somme (sinon il garde le repli prudent).
+        if (avecDetailDeclarations && garde > 0 && calcule > 0 &&
           parts.every(p=>p.montant>0 && (p.statut==='sur'||p.statut==='non-confirme'))) {
-          declarationPrecedente = {debut,avant:parts.map(p=>({...p})),ajustement};
+          declarationPrecedente = {debut,avant:parts.map(p=>({...p})),ajustement,aVerifier:Math.max(0,soutenu-confirme)};
         }
         const remplacement: PartReport[] = [];
         if (garde !== 0) {
