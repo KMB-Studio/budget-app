@@ -603,6 +603,10 @@ interface Suivi {
   nonCouverts: Centimes;
   /** Ce que les dépenses (et le règlement d'un dépassement) ont consommé, par période d'origine : sert à rendre un remboursement dans l'ordre INVERSE (M10). */
   consomme: Map<number, Centimes>;
+  /** Dans le calcul avec report, priorité au moment de la consommation,
+   * distincte du statut final recalculé. Une confirmation tardive peut
+   * changer le second, pas le premier (R-C9/M10). Aucun stockage persistant. */
+  consommeNonConfirme?: Map<number, Centimes>;
   /** Ce que les remboursements de la période ont rendu à ce budget (le dépassement payé par le reste libre d'abord). */
   remboursements: Centimes;
 }
@@ -1218,6 +1222,10 @@ function construireModele(
     const consommer = (suivi: Suivi, pris: readonly Morceau[]): void => {
       for (const m of pris) {
         suivi.consomme.set(m.origine, (suivi.consomme.get(m.origine) ?? 0) + m.montant);
+        if (pont !== undefined && !estSurePourOrdre(m)) {
+          const nonConfirmes = suivi.consommeNonConfirme ??= new Map<number, Centimes>();
+          nonConfirmes.set(m.origine, (nonConfirmes.get(m.origine) ?? 0) + m.montant);
+        }
       }
     };
     /**
@@ -1231,17 +1239,31 @@ function construireModele(
       const regle = Math.min(suivi.dette, reste);
       suivi.dette -= regle;
       reste -= regle;
-      const ordre = [...suivi.consomme.entries()]
-        .filter(([, consomme]) => consomme > 0)
-        .sort(
-          ([a], [b]) => Number(estSurePourOrdre({ origine: a, montant: 0 })) - Number(estSurePourOrdre({ origine: b, montant: 0 })) || b - a,
-        );
+      // M10 : restituer selon la priorité lors de la consommation, pas
+      // celle du jour du remboursement. Dans le chemin historique sans
+      // report, conserver le calcul antérieur. Avec report, une même
+      // origine peut avoir été consommée avant ET après sa confirmation.
+      const ordre: { origine: number; consomme: Centimes; surLorsConsommation: boolean }[] = [];
+      for (const [origine, consomme] of suivi.consomme) {
+        if (consomme <= 0) continue;
+        if (pont === undefined) {
+          ordre.push({ origine, consomme, surLorsConsommation: estSurePourOrdre({ origine, montant: 0 }) });
+        } else {
+          const nonConfirme = suivi.consommeNonConfirme?.get(origine) ?? 0;
+          if (nonConfirme > 0) ordre.push({ origine, consomme: nonConfirme, surLorsConsommation: false });
+          if (consomme > nonConfirme) ordre.push({ origine, consomme: consomme - nonConfirme, surLorsConsommation: true });
+        }
+      }
+      ordre.sort((a,b) => Number(a.surLorsConsommation) - Number(b.surLorsConsommation) || b.origine - a.origine);
       const rendus: Morceau[] = [];
-      for (const [origine, consomme] of ordre) {
+      for (const { origine, consomme, surLorsConsommation } of ordre) {
         const part = Math.min(consomme, reste);
         if (part > 0) {
           rendus.push({ origine, montant: part });
-          suivi.consomme.set(origine, consomme - part);
+          suivi.consomme.set(origine, (suivi.consomme.get(origine) ?? 0) - part);
+          if (!surLorsConsommation && suivi.consommeNonConfirme !== undefined) {
+            suivi.consommeNonConfirme.set(origine, (suivi.consommeNonConfirme.get(origine) ?? 0) - part);
+          }
           reste -= part;
         }
       }
