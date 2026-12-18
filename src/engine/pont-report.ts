@@ -19,6 +19,17 @@ const PROPRE = 3;
 const NATURES = 4;
 const natureDe = (m: Morceau): number => m.origine % NATURES;
 
+// Un bloc peut avoir été déclaré avant une déclaration plus ancienne en
+// période. Une fois le bloc confirmé, ses ajustements négatifs encore futurs
+// restent des événements distincts, sans changer l'origine déjà confirmée.
+interface EvenementDeclaration {
+  date: DateCivile;
+  rang: number;
+  montant: Centimes;
+}
+const ordreEvenements = (a: EvenementDeclaration,b: EvenementDeclaration): number =>
+  a.date.localeCompare(b.date)||a.rang-b.rang;
+
 export class PontOriginesReport {
   private readonly debuts: DateCivile[];
   // Un morceau en attente d'une déclaration soutenue conserve son origine
@@ -26,7 +37,7 @@ export class PontOriginesReport {
   private readonly pas: number;
   private ombres = new Map<number, {
     morceaux: Morceau[];
-    ajustement: Centimes;
+    evenements: EvenementDeclaration[];
     parent: number | null;
     reliquatNegatif: Centimes;
   }>();
@@ -123,7 +134,7 @@ export class PontOriginesReport {
     const totaux=new Map<number,Centimes>();
     for(const [groupe,ombre] of this.ombres){
       const racine=this.racine(groupe);
-      const montant=sommeMorceaux(ombre.morceaux)+ombre.ajustement+ombre.reliquatNegatif;
+      const montant=sommeMorceaux(ombre.morceaux)+ombre.evenements.reduce((n,e)=>n+e.montant,0)+ombre.reliquatNegatif;
       totaux.set(racine,(totaux.get(racine)??0)+montant);
     }
     return totaux;
@@ -136,8 +147,12 @@ export class PontOriginesReport {
     const detail=this.etape.value.declarationPrecedente;
     if (detail!==undefined) {
       const groupe=this.index.get(detail.debut);
-      if (groupe!==undefined && (this.datesDeclarations[groupe]??debut)>debut) {
-        const date=this.datesDeclarations[groupe]!;
+      const date=groupe===undefined?undefined:this.datesDeclarations[groupe];
+      // Même à la frontière, un parent déjà déclaré peut contenir un
+      // ajustement descendant non encore échu. Le bloc ne doit pas être
+      // réconcilié en appliquant cet ajustement par avance.
+      if (groupe!==undefined && date!==undefined && (date>debut ||
+        detail.avant.some(p=>this.ombres.has(this.index.get(p.origine)??-1)))) {
         const totaux=this.totauxRacines();
         const enfants:number[]=[];
         const ombre:Morceau[]=[];
@@ -146,15 +161,16 @@ export class PontOriginesReport {
           const rang=this.index.get(p.origine);
           if(rang===undefined)throw new ErreurMoteur('Origine du report inconnue.');
           if(this.ombres.has(rang)){
-            // Un enfant doit correspondre intégralement à la part publique et
-            // une déclaration postérieure du sous-arbre peut être absorbée
-            // par le parent plus tôt uniquement sans ajustement encore futur.
-            // Les écarts, l'absorption et l'ordre inverse avec ajustement
-            // futur restent hors de ce modèle provisoire.
-            const ajustementFutur=[...this.ombres].some(([n,o])=>this.appartient(n,rang)&&
-              (this.datesDeclarations[n]??date)>date&&(o.ajustement!==0||o.reliquatNegatif!==0));
+            // Un enfant doit correspondre intégralement à sa part publique.
+            // Seuls les ajustements négatifs futurs sont déroulés dans
+            // l'ordre inverse : ils diminuent le bloc encore libre à leur
+            // date. Une hausse future peut être à vérifier (F-6), donc
+            // reste hors de ce traitement tant que sa provenance n'est pas
+            // entièrement réconciliée.
+            const hausseFuture=[...this.ombres].some(([n,o])=>this.appartient(n,rang)&&
+              o.evenements.some(e=>e.date>date&&e.montant>0));
             if(this.racine(rang)!==rang || p.statut!=='sur' || totaux.get(rang)!==p.montant ||
-              ajustementFutur){possible=false;break;}
+              hausseFuture){possible=false;break;}
             enfants.push(rang);
           }else{
             const nature=p.statut==='sur'?REPORTE_SUR:
@@ -163,7 +179,7 @@ export class PontOriginesReport {
           }
         }
         if(possible){
-          this.ombres.set(groupe,{morceaux:ombre,ajustement:detail.ajustement,parent:null,reliquatNegatif:0});
+          this.ombres.set(groupe,{morceaux:ombre,evenements:[{date,rang:groupe,montant:detail.ajustement}],parent:null,reliquatNegatif:0});
           for(const enfant of enfants)this.ombres.get(enfant)!.parent=groupe;
         }
       }
@@ -214,23 +230,33 @@ export class PontOriginesReport {
   }
 
   /** Une déclaration faite avant le mouvement confirme uniquement le bloc
-   * encore au reste libre. Les enfants échus sont actualisés avant leurs
-   * parents, sans appliquer par avance l'ajustement du parent. À date
-   * égale le rang des périodes départage, pas une heure réelle. */
+   * encore au reste libre. Les événements échus sont appliqués par date.
+   * Si le parent est déclaré d'abord, ses descendants encore futurs ne
+   * reclassent pas l'origine déjà confirmée : seuls leurs ajustements
+   * restants (négatifs dans ce cas) seront appliqués à leur propre date.
+   * À date égale le rang des périodes départage, pas une heure réelle. */
   actualiserLibre(morceaux: Morceau[],jour: DateCivile): Morceau[] {
     if(this.ombres.size===0)return morceaux;
-    const echues=[...this.ombres].filter(([groupe])=>(this.datesDeclarations[groupe]??jour)<=jour)
-      .sort(([a],[b])=>(this.datesDeclarations[a]??jour).localeCompare(this.datesDeclarations[b]??jour)||a-b);
-    if(echues.length===0)return morceaux;
     let restent=morceaux;
-    for(const [groupe,ombre] of echues){
-      if(!this.ombres.has(groupe))continue; // déjà absorbé par un parent déclaré plus tôt
+    let change=false;
+    for(;;){
+      const echeance=[...this.ombres].filter(([,o])=>o.evenements[0]!.date<=jour)
+        .sort(([,a],[,b])=>ordreEvenements(a.evenements[0]!,b.evenements[0]!))[0];
+      if(echeance===undefined)break;
+      change=true;
+      const [groupe,ombre]=echeance;
+      const date=ombre.evenements[0]!.date;
       const sousArbre=new Set<number>();
+      const futurs:EvenementDeclaration[]=[];
       let montant=0;
       for(const [n,o] of this.ombres){
         if(this.appartient(n,groupe)){
           sousArbre.add(n);
-          montant+=o.ajustement+o.reliquatNegatif;
+          montant+=o.reliquatNegatif;
+          for(const e of o.evenements){
+            if(e.date<=date)montant+=e.montant;
+            else if(e.montant!==0)futurs.push(e);
+          }
         }
       }
       const autres:Morceau[]=[];
@@ -238,16 +264,22 @@ export class PontOriginesReport {
         if(sousArbre.has(this.groupeDe(m)))montant+=m.montant;
         else autres.push(m);
       }
-      // Un reliquat négatif n'est pas un morceau utilisable. Si un parent
-      // reste en attente, il le porte séparément jusqu'à sa déclaration ;
-      // le report historique garde toujours l'ajustement original.
       const parent=ombre.parent===null?undefined:this.ombres.get(ombre.parent);
-      if(montant>0)autres.push({origine:this.cle(groupe,REPORTE_SUR,ombre.parent??-1),montant});
-      else if(montant<0&&parent!==undefined)parent.reliquatNegatif+=montant;
       for(const n of sousArbre)this.ombres.delete(n);
+      // Le bloc confirmé porte désormais l'origine du parent. Si une
+      // correction antérieure en période reste à venir, garder ce bloc
+      // jusqu'à la dernière échéance, sans rendre l'ajustement disponible.
+      if(futurs.length>0){
+        this.ombres.set(groupe,{morceaux:[],evenements:futurs.sort(ordreEvenements),parent:ombre.parent,
+          reliquatNegatif:Math.min(0,montant)});
+        if(montant>0)autres.push({origine:this.cle(groupe,REPORTE_SUR,groupe),montant});
+      }else{
+        if(montant>0)autres.push({origine:this.cle(groupe,REPORTE_SUR,ombre.parent??-1),montant});
+        else if(montant<0&&parent!==undefined)parent.reliquatNegatif+=montant;
+      }
       restent=autres;
     }
-    return fusionnerMorceaux(restent);
+    return change?fusionnerMorceaux(restent):morceaux;
   }
 
   /** Quand un morceau quitte le reste libre avant la déclaration, il ne
