@@ -82,7 +82,8 @@ function somme(parts: readonly PartReport[]): Centimes {
   return total;
 }
 
-/** Un reste libre négatif consomme d'abord les parts SÛRES, les plus anciennes d'abord ; jamais une part non confirmée ni à vérifier (R-C3). */
+/** R-C3/E2 : la part propre courante d’abord, puis les parts sûres anciennes,
+ * les plus anciennes d’abord ; jamais de non-confirmé ancien ni de somme à vérifier. */
 function absorber(parts: readonly PartReport[], manque: Centimes, courant?: DateCivile): { parts: PartReport[]; reste: Centimes } {
   let restant = manque;
   // Les sommes de la période en cours rendues au reste libre par les mouvements
