@@ -454,3 +454,7 @@ Documents (copies de travail dans le dépôt, D-C16) : `docs/temps-2c-programme.
 ## Décision du 19 décembre 2026 — lot 2C-3, précision E2 (R-C3)
 
 Sylvain valide (« oui ») la distinction proposée : **argent de la période en cours utilisable pour ses propres dépenses ; argent non confirmé des périodes précédentes ne couvrant jamais automatiquement un déficit**. La précision est ajoutée à R-C3 dans `docs/temps-2c-regles.md`. La règle conserve l'ordre de consommation du report sûr ancien et le déficit résiduel dans le principal ; les sommes à vérifier restent inaccessibles. Le comportement existant du pont a été vérifié sans changement fonctionnel. PR 34 demeure un brouillon ; seul le lot 2C-3 est autorisé, E3 et la recette complète restent ouvertes ; aucune fusion, aucun raccordement, 0 €.
+
+## Décision du 19 décembre 2026 — lot 2C-3, précision E3 (R-C8/R-C9/M1)
+
+Sylvain valide (« ok ») la distinction entre **simple ajout/renommage d'un compte ou observation de solde (invariance du calcul)** et **précision de l'attribution réelle des mouvements (provenance et répartition pouvant différer sans changement de total ni confirmation automatique)**. Le diagnostic du monde 460 reproduit les 5,44 € du bilan : l'excédent à vérifier d'un traitement de déficit change car une part ancienne protégée revient de l'épargne et le déficit propre change. Le comportement actuel est conservé ; tests et documentation seulement. PR 34 demeure un brouillon ; E4/E5, recette complète et réserves restent ouvertes. Aucune fusion, aucun raccordement, 0 €.
