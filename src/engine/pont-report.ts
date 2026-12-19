@@ -87,7 +87,10 @@ export class PontOriginesReport {
       case REPORTE_NON_CONFIRME: return false;
       case REPORTE_SUR: return true;
       case PROPRE: return this.datesDeclarations[rang] !== undefined || this.certainesParRang[rang] === true;
-      default: return this.datesDeclarations[rang] !== undefined || suresBudgets[rang] === true;
+      // Une dotation de budget reste régie par M6/R4.10 : seul le fait
+      // de confirmation des dépenses valide son cumulé, pas la présence
+      // du pont ni une déclaration du reste libre prise isolément.
+      default: return suresBudgets[rang] === true;
     }
   }
 
