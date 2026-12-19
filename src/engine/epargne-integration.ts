@@ -1,7 +1,7 @@
 // Temps 2C-3 : observations d'épargne issues des mêmes faits que les trois montants.
 // La projection ne crée ni versement synthétique supplémentaire ni correction.
-import { ajouterFiabilite, calculerBilansAvecFiabilite, etatFaitEpargne, faitEpargneEstRealise } from './fiabilite.ts';
-import { calculerBilansAvecBudgets } from './budgets.ts';
+import { ajouterFiabilite, etatFaitEpargne, faitEpargneEstRealise } from './fiabilite.ts';
+import { preparerCalculBudgets } from './budgets.ts';
 import { PontOriginesReport } from './pont-report.ts';
 import { ErreurMoteur } from './erreurs.ts';
 import { calculerSituationEpargne } from './epargne.ts';
@@ -25,7 +25,8 @@ export function calculerBilansAvecEpargne(
   optionsReport: OptionsReport = {},
   optionsFiabilite: OptionsFiabilite = {},
 ): ResultatAvecEpargne {
-  let base = calculerBilansAvecFiabilite(faits, faitsBudgets, faitsReport, options, optionsReport, optionsFiabilite);
+  const calculerBudgets = preparerCalculBudgets(faits, faitsBudgets, options);
+  let base = ajouterFiabilite(calculerBudgets(), { faits, faitsBudgets, options }, faitsReport, optionsReport, optionsFiabilite);
   const aujourdhui = options.aujourdhui;
   const mouvements: MouvementEpargne[] = [];
   const rentrees: RentreePourEpargne[] = [];
@@ -63,7 +64,7 @@ export function calculerBilansAvecEpargne(
   // Sans mouvement le chemin déjà validé reste inchangé.
   if (versementsDirects.length > 0 || (faitsBudgets.deplacements ?? []).some(d => d.annule !== true && (d.de.genre === 'reste-libre' || d.vers.genre === 'reste-libre'))) {
     const pont = new PontOriginesReport(base, faitsReport, optionsReport);
-    const budgets = calculerBilansAvecBudgets(faits, faitsBudgets, options, pont, versementsDirects);
+    const budgets = calculerBudgets(pont, versementsDirects);
     if (budgets.periodes.length !== base.periodes.length || budgets.periodes.some((p,i) =>
       p.periode.debut !== base.periodes[i]?.periode.debut || p.resteLibre !== base.periodes[i]?.resteLibre || p.aVerifier !== base.periodes[i]?.aVerifier)) {
       throw new ErreurMoteur('Le choix des origines ne doit jamais modifier le calcul des montants.');
