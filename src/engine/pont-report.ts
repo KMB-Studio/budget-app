@@ -45,8 +45,9 @@ export class PontOriginesReport {
   private readonly index: Map<DateCivile, number>;
   private readonly datesDeclarations: readonly (DateCivile | undefined)[];
   // Les déclarations sans décomposition démontrée ne prouvent pas
-  // l'origine d'un mouvement du même jour (y compris un bloc public nul).
-  private readonly declarationsParJour = new Map<DateCivile, number[]>();
+  // l'origine d'un mouvement antérieur ou du même jour (y compris un bloc public nul).
+  private readonly declarationsCandidates:number[] = [];
+  private readonly declarationsSansPrincipal = new Set<number>();
   readonly mouvementsIndetermines = new Map<string,{date:DateCivile;mouvementId:string;montant:Centimes}>();
   private readonly certainesParRang: readonly boolean[];
   private readonly etapes: ReturnType<typeof etapesReport>;
@@ -65,8 +66,8 @@ export class PontOriginesReport {
     for(const [rang,p] of base.periodes.entries()){
       const date=this.datesDeclarations[rang];
       if(date===undefined || (p.report.calculeAvantDeclaration!==null && p.report.calculeAvantDeclaration<=0))continue;
-      const rangs=this.declarationsParJour.get(date)??[];
-      rangs.push(rang);this.declarationsParJour.set(date,rangs);
+      this.declarationsCandidates.push(rang);
+      if(p.report.declaration?.montant===0)this.declarationsSansPrincipal.add(rang);
     }
     this.certainesParRang = base.periodes.map(p=>p.fiabiliteDetaillee.propre.niveau==='certain');
     this.etapes = etapesReport(base, faits, { ...options, periodesCertaines: this.debuts.filter((_d,i)=>this.certainesParRang[i]) },true);
@@ -83,8 +84,11 @@ export class PontOriginesReport {
   clePropre(rang: number): number { return this.cle(rang, PROPRE); }
   /** La référence sert au classement du morceau, pas à affirmer sa provenance. */
   cleProprePourMouvement(rang:number,jour:DateCivile):number {
-    const repli=this.declarationsParJour.get(jour)?.filter(n=>n<rang&&!this.ombres.has(n)).at(-1);
-    return repli===undefined?this.clePropre(rang):this.cle(repli,INDETERMINE);
+    for(let i=this.declarationsCandidates.length-1;i>=0;i--){
+      const n=this.declarationsCandidates[i]!;
+      if(n<rang&&!this.ombres.has(n)&&(this.datesDeclarations[n]===jour||(this.declarationsSansPrincipal.has(n)&&this.datesDeclarations[n]!>jour)))return this.cle(n,INDETERMINE);
+    }
+    return this.clePropre(rang);
   }
   debut(m: Morceau): DateCivile {
     const d = this.debuts[this.rangDe(m)];
@@ -340,9 +344,9 @@ export class PontOriginesReport {
     let change=false;
     const sortie=morceaux.map(m=>{
       // Un bloc réconcilié conserve ses morceaux réels ; en l'absence de
-      // décomposition, le rang du bloc du même jour n'est PAS une origine.
+      // décomposition, le rang du bloc pas encore déclaré n'est PAS une origine.
       if(this.groupeDe(m)>=0){change=true;return this.sansGroupe(m);}
-      if(natureDe(m)===REPORTE_SUR&&this.datesDeclarations[this.rangDe(m)]===jour){
+      if(natureDe(m)===REPORTE_SUR&&(this.datesDeclarations[this.rangDe(m)]??'')>=jour){
         change=true;
         return {origine:this.cle(this.rangDe(m),INDETERMINE),montant:m.montant};
       }
