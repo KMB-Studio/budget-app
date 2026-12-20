@@ -1315,7 +1315,8 @@ function construireModele(
     const appliquerVersementDirect = (v: VersementOrigineEpargne): void => {
       const prelevement = prelever(resteLibre,v.montant,m=>!estSurePourOrdre(m));
       resteLibre = prelevement.reste;
-      const deplace = fusionnerMorceaux([...(pont?.detacherLibre(prelevement.pris) ?? prelevement.pris),{origine:originePropre,montant:prelevement.manque}]);
+      const deplace = fusionnerMorceaux([...(pont?.detacherLibre(prelevement.pris,jourCourant) ?? prelevement.pris),{origine:pont?.cleProprePourMouvement(index,jourCourant)??originePropre,montant:prelevement.manque}]);
+      pont?.signalerIncertitude(v.id,v.date,deplace);
       if (registreEpargne !== null) registreEpargne.entrer(v.compteId,deplace);
       else epargne = fusionnerMorceaux([...epargne,...deplace]);
       donnees.epargneNonConfirmeeEntree += sommeMorceaux(deplace.filter(m=>!estSure(m)));
@@ -1324,6 +1325,7 @@ function construireModele(
     const appliquer = (d: DeplacementLu): void => {
       if (d.de.genre==='epargne' && d.vers.genre==='epargne' && registreEpargne!==null && d.de.compteId!==undefined && d.vers.compteId!==undefined) {
         const transfert=registreEpargne.transferer(d.de.compteId,d.vers.compteId,d.montant,estSurePourOrdre);
+        pont?.signalerIncertitude(d.id,d.date,transfert.pris);
         donnees.liste.push({id:d.id,libelle:d.libelle,date:d.date,montant:d.montant,de:d.de,vers:d.vers,echeanceCle:null,
           origines: lireOrigines(transfert.pris),
           dontNonConfirme:sommeMorceaux(transfert.pris.filter(m=>!estSure(m))),couvert:d.montant,nonCouvert:0,garde:false,
@@ -1363,7 +1365,8 @@ function construireModele(
           frais = prelevement.manque; // de l'argent de la période du déplacement : se comporte comme une dotation de cette période (M6)
         }
       }
-      const deplace = fusionnerMorceaux([...(d.de.genre === 'reste-libre' ? pont?.detacherLibre(pris) ?? pris : pris), { origine: d.de.genre === 'reste-libre' ? originePropre : origineBudget, montant: frais }]);
+      const deplace = fusionnerMorceaux([...(d.de.genre === 'reste-libre' ? pont?.detacherLibre(pris,jourCourant) ?? pris : pris), { origine: d.de.genre === 'reste-libre' ? (pont?.cleProprePourMouvement(index,jourCourant)??originePropre) : origineBudget, montant: frais }]);
+      pont?.signalerIncertitude(d.id,d.date,deplace);
       const nonConfirme = sommeMorceaux(deplace.filter((m) => !estSure(m)));
       if (d.vers.genre === 'budget') {
         const suivi = suiviDe(d.vers.budgetId);

@@ -62,9 +62,11 @@ export function calculerBilansAvecEpargne(
   // Première passe : les montants des périodes, indépendants du choix de leurs origines.
   // Deuxième passe : le report et les mouvements avancent ensemble, période par période.
   // Sans mouvement le chemin déjà validé reste inchangé.
+  let incertitudes: PontOriginesReport["mouvementsIndetermines"] | undefined;
   if (versementsDirects.length > 0 || (faitsBudgets.deplacements ?? []).some(d => d.annule !== true && (d.de.genre === 'reste-libre' || d.vers.genre === 'reste-libre'))) {
     const pont = new PontOriginesReport(base, faitsReport, optionsReport);
     const budgets = calculerBudgets(pont, versementsDirects);
+    incertitudes=pont.mouvementsIndetermines;
     if (budgets.periodes.length !== base.periodes.length || budgets.periodes.some((p,i) =>
       p.periode.debut !== base.periodes[i]?.periode.debut || p.resteLibre !== base.periodes[i]?.resteLibre || p.aVerifier !== base.periodes[i]?.aVerifier)) {
       throw new ErreurMoteur('Le choix des origines ne doit jamais modifier le calcul des montants.');
@@ -122,6 +124,33 @@ export function calculerBilansAvecEpargne(
     ecartNonResolu: courant.report.ecartNonResolu || (courant.report.aVerifier ?? 0) !== 0 ||
       (courant.fiabiliteDetaillee.trois.avecReport?.aVerifier ?? 0) !== 0,
   });
+  // Une déclaration de reste et un mouvement du même jour n'ont pas d'ordre
+  // réel connu. Le pont conserve les provenances avant le bloc du jour ;
+  // signalement structuré uniquement (pas de texte d'interface ni d'écart inventé).
+  const joursDeclarations = new Set(base.periodes.flatMap(p =>
+    p.report.declaration === null ? [] : [p.report.declaration.faiteLe.slice(0,10)]));
+  const ambigus = new Map<string, {date: string; mouvementId: string}>();
+  for (const m of mouvements) {
+    if (m.realise && m.date <= aujourdhui && joursDeclarations.has(m.date)) {
+      ambigus.set(m.id, {date:m.date, mouvementId:m.id});
+    }
+  }
+  for (const p of base.periodes) for (const m of p.budgets.deplacements.liste) {
+    // Les déplacements impliquant l'épargne sont vérifiés par le statut de
+    // réalisation ci-dessus ; les autres déplacements gardent leur date réelle.
+    if (m.de.genre !== 'epargne' && m.vers.genre !== 'epargne' &&
+        m.date <= aujourdhui && joursDeclarations.has(m.date)) {
+      ambigus.set(m.id, {date:m.date, mouvementId:m.id});
+    }
+  }
+  for (const a of [...ambigus.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.mouvementId.localeCompare(b.mouvementId))) {
+    situationEpargne.avertissements.push({code:'ordre-declaration-mouvement', ...a});
+  }
+  const nonRealises=new Set(mouvements.filter(m=>!m.realise).map(m=>m.id));
+  for(const a of [...(incertitudes?.values()??[])].sort((a,b)=>a.date.localeCompare(b.date)||a.mouvementId.localeCompare(b.mouvementId))){
+    if(a.date<=aujourdhui&&!nonRealises.has(a.mouvementId))
+      situationEpargne.avertissements.push({code:'origine-indeterminee',...a});
+  }
   if (internesAConfirmer.length > 0) situationEpargne.transfertsInternesAConfirmer = internesAConfirmer.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.id<b.id?-1:a.id>b.id?1:0);
   return { ...base, situationEpargne };
 }

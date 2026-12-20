@@ -16,7 +16,8 @@ const BUDGET = 0;
 const REPORTE_NON_CONFIRME = 1;
 const REPORTE_SUR = 2;
 const PROPRE = 3;
-const NATURES = 4;
+const INDETERMINE = 4;
+const NATURES = 5;
 const natureDe = (m: Morceau): number => m.origine % NATURES;
 
 // Un bloc peut avoir été déclaré avant une déclaration plus ancienne en
@@ -43,6 +44,10 @@ export class PontOriginesReport {
   }>();
   private readonly index: Map<DateCivile, number>;
   private readonly datesDeclarations: readonly (DateCivile | undefined)[];
+  // Les déclarations sans décomposition démontrée ne prouvent pas
+  // l'origine d'un mouvement du même jour (y compris un bloc public nul).
+  private readonly declarationsParJour = new Map<DateCivile, number[]>();
+  readonly mouvementsIndetermines = new Map<string,{date:DateCivile;mouvementId:string;montant:Centimes}>();
   private readonly certainesParRang: readonly boolean[];
   private readonly etapes: ReturnType<typeof etapesReport>;
   private etape: ReturnType<ReturnType<typeof etapesReport>['next']>;
@@ -57,6 +62,12 @@ export class PontOriginesReport {
     // Les morceaux portent déjà un rang numérique : les recherches de statut
     // les plus fréquentes ne nécessitent plus de retrouver leur date dans une Map.
     this.datesDeclarations = base.periodes.map(p=>p.report.declaration?.faiteLe.slice(0,10));
+    for(const [rang,p] of base.periodes.entries()){
+      const date=this.datesDeclarations[rang];
+      if(date===undefined || (p.report.calculeAvantDeclaration!==null && p.report.calculeAvantDeclaration<=0))continue;
+      const rangs=this.declarationsParJour.get(date)??[];
+      rangs.push(rang);this.declarationsParJour.set(date,rangs);
+    }
     this.certainesParRang = base.periodes.map(p=>p.fiabiliteDetaillee.propre.niveau==='certain');
     this.etapes = etapesReport(base, faits, { ...options, periodesCertaines: this.debuts.filter((_d,i)=>this.certainesParRang[i]) },true);
     this.etape = this.etapes.next();
@@ -70,6 +81,11 @@ export class PontOriginesReport {
   private sansGroupe(m: Morceau): Morceau { return {origine:this.cle(this.rangDe(m),natureDe(m)),montant:m.montant}; }
   cleBudget(rang: number): number { return this.cle(rang, BUDGET); }
   clePropre(rang: number): number { return this.cle(rang, PROPRE); }
+  /** La référence sert au classement du morceau, pas à affirmer sa provenance. */
+  cleProprePourMouvement(rang:number,jour:DateCivile):number {
+    const repli=this.declarationsParJour.get(jour)?.filter(n=>n<rang&&!this.ombres.has(n)).at(-1);
+    return repli===undefined?this.clePropre(rang):this.cle(repli,INDETERMINE);
+  }
   debut(m: Morceau): DateCivile {
     const d = this.debuts[this.rangDe(m)];
     if (d === undefined) throw new ErreurMoteur('Origine du report inconnue.');
@@ -84,6 +100,7 @@ export class PontOriginesReport {
     // confirmé dans la lecture historique du report.
     if (this.groupeDe(m)>=0) return true;
     switch (natureDe(m)) {
+      case INDETERMINE:
       case REPORTE_NON_CONFIRME: return false;
       case REPORTE_SUR: return true;
       case PROPRE: return this.datesDeclarations[rang] !== undefined || this.certainesParRang[rang] === true;
@@ -95,7 +112,7 @@ export class PontOriginesReport {
   }
 
   sureDansPeriode(m: Morceau, actuel: number, suresBudgets: readonly boolean[]): boolean {
-    return this.rangDe(m) === actuel || this.sureAuReport(m, suresBudgets);
+    return natureDe(m)!==INDETERMINE && (this.rangDe(m) === actuel || this.sureAuReport(m, suresBudgets));
   }
 
   /** R-C9 : une confirmation faite après un déplacement change son statut,
@@ -104,10 +121,12 @@ export class PontOriginesReport {
    */
   surePourOrdre(m: Morceau, actuel: number, suresBudgets: readonly boolean[], jour: DateCivile): boolean {
     const rang = this.rangDe(m);
+    if (natureDe(m)===INDETERMINE) return false;
     if (rang === actuel) return true;
     if (!this.sureAuReport(this.groupeDe(m)>=0 ? this.sansGroupe(m) : m,suresBudgets)) return false;
     const dateDeclaration = this.datesDeclarations[rang];
-    if (dateDeclaration === undefined || dateDeclaration <= jour) return true;
+    // Le jour commun n'établit pas l'ordre des événements.
+    if (dateDeclaration === undefined || dateDeclaration < jour) return true;
     return natureDe(m) === BUDGET && suresBudgets[rang] === true;
   }
 
@@ -154,7 +173,7 @@ export class PontOriginesReport {
       // Même à la frontière, un parent déjà déclaré peut contenir un
       // ajustement descendant non encore échu. Le bloc ne doit pas être
       // réconcilié en appliquant cet ajustement par avance.
-      if (groupe!==undefined && date!==undefined && (date>debut ||
+      if (groupe!==undefined && date!==undefined && (date>=debut ||
         detail.avant.some(p=>this.ombres.has(this.index.get(p.origine)??-1)))) {
         const totaux=this.totauxRacines();
         const enfants:number[]=[];
@@ -187,7 +206,7 @@ export class PontOriginesReport {
             }
             enfants.push(rang);
           }else{
-            const nature=p.statut==='sur'?REPORTE_SUR:
+            const nature=p.origineIndeterminee?INDETERMINE:p.statut==='sur'?REPORTE_SUR:
               this.datesDeclarations[rang]!==undefined?PROPRE:REPORTE_NON_CONFIRME;
             ombre.push({origine:this.cle(rang,nature,groupe),montant:p.montant});
           }
@@ -247,6 +266,7 @@ export class PontOriginesReport {
         const rang = this.index.get(p.origine);
         if (rang === undefined) throw new ErreurMoteur('Une part du report a une période inconnue.');
         const ombre=parRacine.get(rang);
+        if(p.origineIndeterminee)return [{origine:this.cle(rang,INDETERMINE),montant:p.montant}];
         if(p.statut==='sur' && ombre!==undefined) return ombre;
         return [{ origine: this.cle(rang, p.statut === 'sur' ? REPORTE_SUR : REPORTE_NON_CONFIRME), montant: p.montant }];
       });
@@ -261,17 +281,18 @@ export class PontOriginesReport {
   }
 
   /** Une déclaration faite avant le mouvement confirme uniquement le bloc
-   * encore au reste libre. Les événements échus sont appliqués par date.
+   * encore au reste libre. Seuls les événements des jours strictement précédents sont appliqués.
    * Si le parent est déclaré d'abord, ses descendants encore futurs ne
    * reclassent pas l'origine déjà confirmée : seuls leurs ajustements
    * restants (négatifs dans ce cas) seront appliqués à leur propre date.
-   * À date égale le rang des périodes départage, pas une heure réelle. */
+   * Entre déclarations de même date, le rang des périodes départage ; aucune
+   * déclaration du jour ne précède un mouvement du jour faute d’heure connue. */
   actualiserLibre(morceaux: Morceau[],jour: DateCivile): Morceau[] {
     if(this.ombres.size===0)return morceaux;
     let restent=morceaux;
     let change=false;
     for(;;){
-      const echeance=[...this.ombres].filter(([,o])=>o.evenements[0]!.date<=jour)
+      const echeance=[...this.ombres].filter(([,o])=>o.evenements[0]!.date<jour)
         .sort(([,a],[,b])=>ordreEvenements(a.evenements[0]!,b.evenements[0]!))[0];
       if(echeance===undefined)break;
       change=true;
@@ -315,9 +336,24 @@ export class PontOriginesReport {
 
   /** Quand un morceau quitte le reste libre avant la déclaration, il ne
    * pourra plus être confirmé par ce bloc : seule son origine est conservée. */
-  detacherLibre(morceaux: Morceau[]): Morceau[] {
-    return morceaux.some(m=>this.groupeDe(m)>=0)
-      ? fusionnerMorceaux(morceaux.map(m=>this.groupeDe(m)>=0?this.sansGroupe(m):m)):morceaux;
+  detacherLibre(morceaux: Morceau[],jour:DateCivile): Morceau[] {
+    let change=false;
+    const sortie=morceaux.map(m=>{
+      // Un bloc réconcilié conserve ses morceaux réels ; en l'absence de
+      // décomposition, le rang du bloc du même jour n'est PAS une origine.
+      if(this.groupeDe(m)>=0){change=true;return this.sansGroupe(m);}
+      if(natureDe(m)===REPORTE_SUR&&this.datesDeclarations[this.rangDe(m)]===jour){
+        change=true;
+        return {origine:this.cle(this.rangDe(m),INDETERMINE),montant:m.montant};
+      }
+      return m;
+    });
+    return change?fusionnerMorceaux(sortie):morceaux;
+  }
+
+  signalerIncertitude(mouvementId:string,date:DateCivile,morceaux:readonly Morceau[]):void {
+    const montant=sommeMorceaux(morceaux.filter(m=>natureDe(m)===INDETERMINE));
+    if(montant>0)this.mouvementsIndetermines.set(mouvementId,{mouvementId,date,montant});
   }
 
   /** Le champ historique du budget porte les sommes entrées pendant la période,
@@ -346,7 +382,7 @@ export class PontOriginesReport {
       // Le bloc public comprend déjà l'ajustement, même si les mouvements
       // antérieurs à sa date ne doivent pas en disposer.
       ...blocs,
-      ...sansOmbre.map((m): PartReport => ({ origine: this.debut(m), montant: m.montant, statut: this.sureAuReport(m, suresBudgets) ? 'sur' : 'non-confirme' })),
+      ...sansOmbre.map((m): PartReport => ({ origine: this.debut(m), montant: m.montant, statut: this.sureAuReport(m, suresBudgets) ? 'sur' : 'non-confirme', ...(natureDe(m)===INDETERMINE?{origineIndeterminee:true as const}:{}) })),
     ];
     if (partition !== undefined) this.partitions.set(debut,partition);
     this.etape = this.etapes.next(partition);
@@ -357,10 +393,11 @@ export class PontOriginesReport {
     for (const m of morceaux) {
       const periodeDebut = this.debut(m);
       const statut = estSure(m) ? 'sur' : 'non-confirme';
-      const k = `${periodeDebut}|${statut}`;
+      const indeterminee=natureDe(m)===INDETERMINE;
+      const k = `${periodeDebut}|${statut}${indeterminee?"|?":""}`;
       const ancien = origines.get(k);
-      origines.set(k, { periodeDebut, statut, montant: (ancien?.montant ?? 0) + m.montant });
+      origines.set(k, { periodeDebut, statut, montant: (ancien?.montant ?? 0) + m.montant, ...(indeterminee?{origineIndeterminee:true}: {}) });
     }
-    return [...origines.values()].sort((a,b) => a.periodeDebut.localeCompare(b.periodeDebut) || Number(a.statut !== 'sur') - Number(b.statut !== 'sur'));
+    return [...origines.values()].sort((a,b) => a.periodeDebut.localeCompare(b.periodeDebut) || Number(a.statut !== 'sur') - Number(b.statut !== 'sur') || Number(!!a.origineIndeterminee)-Number(!!b.origineIndeterminee));
   }
 }

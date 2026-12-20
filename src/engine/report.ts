@@ -53,7 +53,7 @@ const RANG: Record<StatutPart, number> = { sur: 0, 'non-confirme': 1, 'a-verifie
 
 function comparerParts(a: PartReport, b: PartReport): number {
   const parDate = comparerDates(a.origine, b.origine);
-  return parDate !== 0 ? parDate : RANG[a.statut] - RANG[b.statut];
+  return parDate !== 0 ? parDate : RANG[a.statut] - RANG[b.statut] || Number(!!a.origineIndeterminee)-Number(!!b.origineIndeterminee);
 }
 
 /** Réunit les parts de même origine et de même statut, retire les parts nulles, range dans un ordre fixe (le résultat ne dépend jamais de l'ordre des faits). */
@@ -63,7 +63,7 @@ function fusionner(parts: readonly PartReport[]): PartReport[] {
     if (part.montant === 0) {
       continue;
     }
-    const cle = `${part.origine}|${part.statut}`;
+    const cle = `${part.origine}|${part.statut}${part.origineIndeterminee?"|?":""}`;
     const existante = reunies.get(cle);
     if (existante === undefined) {
       reunies.set(cle, { ...part });
@@ -88,7 +88,7 @@ function absorber(parts: readonly PartReport[], manque: Centimes, courant?: Date
   let restant = manque;
   // Les sommes de la période en cours rendues au reste libre par les mouvements
   // sont disponibles pour ses propres dépenses, même si elles seront non confirmées au report.
-  const accessible = (p: PartReport) => p.statut === 'sur' || (p.statut === 'non-confirme' && p.origine === courant);
+  const accessible = (p: PartReport) => p.statut === 'sur' || (p.statut === 'non-confirme' && p.origine === courant && !p.origineIndeterminee);
   const sortie: PartReport[] = parts.filter(p => !accessible(p)).map(p => ({ ...p }));
   const sures = parts.filter(accessible).sort((a,b) =>
     Number(b.origine === courant) - Number(a.origine === courant) || comparerParts(a,b));

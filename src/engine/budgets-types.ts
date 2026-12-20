@@ -386,6 +386,8 @@ export type StatutOrigine = 'sur' | 'non-confirme';
 /** D'où vient une somme déplacée : la période d'origine (son début) et ce qu'elle vaut AUJOURD'HUI d'après les confirmations (M6). */
 export interface OrigineSomme {
   periodeDebut: DateCivile;
+  /** Si vrai : la date est une référence de classement du bloc, pas une provenance. Toujours non confirmé hors déclaration explicite du reste encore présent. */
+  origineIndeterminee?: true;
   montant: Centimes;
   statut: StatutOrigine;
 }

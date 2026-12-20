@@ -48,7 +48,7 @@ export interface OptionsSituationEpargne {
   ecartNonResolu?: boolean;
 }
 export interface AvertissementEpargne {
-  code: 'A2' | 'K9' | 'stock-negatif' | 'soldes-meme-jour' | 'rang-ambigu' | 'stock-ambigu' | 'stock-inconnu' | 'date-future' | 'avant-suivi' | 'compte-inconnu' | 'compte-ferme' | 'ordre-mouvement-solde' | 'stock-provenance';
+  code: 'A2' | 'K9' | 'stock-negatif' | 'soldes-meme-jour' | 'rang-ambigu' | 'stock-ambigu' | 'stock-inconnu' | 'date-future' | 'avant-suivi' | 'compte-inconnu' | 'compte-ferme' | 'ordre-mouvement-solde' | 'stock-provenance' | 'ordre-declaration-mouvement' | 'origine-indeterminee';
   compteId?: string;
   mouvementId?: string;
   soldeId?: string;

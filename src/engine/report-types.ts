@@ -84,6 +84,8 @@ export type StatutPart = 'sur' | 'non-confirme' | 'a-verifier' | 'deficit';
 /** Une part du report : sa période d'origine (le début de la période où elle est née) et son montant (jamais nul ; négatif seulement si « déficit »). */
 export interface PartReport {
   origine: DateCivile;
+  /** Si vrai : la date est une référence de classement du bloc, pas une provenance. Toujours non confirmé hors déclaration explicite du reste encore présent. */
+  origineIndeterminee?: true;
   montant: Centimes;
   statut: StatutPart;
 }
