@@ -335,10 +335,10 @@ export type ChoixDepense =
 // ───────────────────────────── Temps 2B-2 : déplacements d'argent ─────────────────────────────
 
 /**
- * Une extrémité d'un déplacement : le reste libre, un budget, ou l'épargne. L'épargne n'est que des MOUVEMENTS (aucun solde, aucun
- * compte : ils sont du temps 2C). Un déplacement n'est jamais une dépense ni un revenu (R6).
+ * Une extrémité d'un déplacement : le reste libre, un budget, ou l'épargne (compte facultatif depuis 2C-3).
+ * Un déplacement n'est jamais une dépense ni un revenu (R6).
  */
-export type ExtremiteDeplacement = { genre: 'reste-libre' } | { genre: 'budget'; budgetId: string } | { genre: 'epargne' };
+export type ExtremiteDeplacement = { genre: 'reste-libre' } | { genre: 'budget'; budgetId: string } | { genre: 'epargne'; compteId?: string };
 
 /**
  * Un déplacement d'argent à une DATE (sans heure : le même jour, les dépenses passent d'abord, M4). Un déplacement fait à une date n'est
@@ -386,6 +386,8 @@ export type StatutOrigine = 'sur' | 'non-confirme';
 /** D'où vient une somme déplacée : la période d'origine (son début) et ce qu'elle vaut AUJOURD'HUI d'après les confirmations (M6). */
 export interface OrigineSomme {
   periodeDebut: DateCivile;
+  /** Si vrai : la date est une référence de classement du bloc, pas une provenance. Toujours non confirmé hors déclaration explicite du reste encore présent. */
+  origineIndeterminee?: true;
   montant: Centimes;
   statut: StatutOrigine;
 }
@@ -403,6 +405,9 @@ export interface DeplacementPeriode {
   origines: OrigineSomme[];
   /** La part non confirmée de la somme déplacée : elle suit l'argent et n'est jamais « réellement disponible » (R4.14). */
   dontNonConfirme: Centimes;
+  /** 2C-3 : part d’un transfert interne de stock non suivie ; null si la localisation est indéterminée. */
+  montantEpargneNonSuivi?: Centimes | null;
+  localisationEpargneIncertaine?: boolean;
   /** Source = budget : ce que le budget couvrait à la date du déplacement (après les dépenses du jour, M4) ; sinon le montant en entier. */
   couvert: Centimes;
   nonCouvert: Centimes;

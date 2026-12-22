@@ -30,3 +30,9 @@ export type * from './report-types.ts';
 export { ajouterFiabilite, calculerBilansAvecFiabilite } from './fiabilite.ts';
 export { NATURES_DES_TROIS_MONTANTS } from './fiabilite-types.ts';
 export type * from './fiabilite-types.ts';
+// Temps 2C, lot 2C-3 : observations et mouvements d'épargne (information distincte du budget).
+export { calculerSituationEpargne } from './epargne.ts';
+export type * from './epargne-types.ts';
+
+export { calculerBilansAvecEpargne } from './epargne-integration.ts';
+export type { ResultatAvecEpargne } from './epargne-integration.ts';

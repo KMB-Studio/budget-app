@@ -1,3 +1,4 @@
+import type { PartReport } from './report-types.ts';
 // Temps 2C, lot 2C-2 : fiabilité (« certain », « probable », « insuffisant »), bornes « au plus / au moins », calcul partiel, trois montants (R18) et
 // faits datés plus tard (D-C29). Le moteur reste PUR (aucun écran, aucun stockage, aucune horloge, aucun hasard : la date du calcul est un paramètre)
 // et n'est pas branché sur l'application.
@@ -248,6 +249,8 @@ function basePeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | undefi
 /** Ce que l'on sait d'un fait déclaré payé par anticipation : son marqueur et l'état ACTUEL du fait (date, montant), pour détecter une modification. */
 interface Anticipe {
   marqueur: PaiementAnticipe;
+  /** Réalité spécifique d'un mouvement nommé, au lieu de la nature générique de sa ligne. */
+  realite?: RealiteDuFait;
   date: DateCivile;
   montant: Centimes;
 }
@@ -270,7 +273,9 @@ const REALITE_RENTREE: RealiteDuFait = { nature: 'rentree', sens: 'entree' };
 const REALITE_DEPENSE: RealiteDuFait = { nature: 'depense', sens: 'sortie' };
 const REALITE_REMBOURSEMENT: RealiteDuFait = { nature: 'remboursement', sens: 'entree' };
 
-const copieExtremite = (e: ExtremiteDeplacement | ExtremiteDeRealite): ExtremiteDeRealite => (e.genre === 'budget' ? { genre: 'budget', budgetId: e.budgetId } : { genre: e.genre });
+const copieExtremite = (e: ExtremiteDeplacement | ExtremiteDeRealite): ExtremiteDeRealite =>
+  e.genre === 'budget' ? { genre: 'budget', budgetId: e.budgetId } :
+  e.genre === 'epargne' && e.compteId !== undefined ? { genre: 'epargne', compteId: e.compteId } : { genre: e.genre };
 
 /** Un déplacement qui entre dans l'argent restant (apport : l'épargne revient) ou en sort (vers l'épargne) : son sens et ses deux extrémités (genre ET identifiant) en sont la réalité. */
 function realiteDeDeplacement(de: ExtremiteDeplacement, vers: ExtremiteDeplacement, sens: 'entree' | 'sortie'): RealiteDuFait {
@@ -281,16 +286,21 @@ function memeExtremite(x: ExtremiteDeRealite | undefined, y: ExtremiteDeRealite 
   if (x === undefined || y === undefined) {
     return x === y;
   }
-  return x.genre === y.genre && (x.genre !== 'budget' || (y.genre === 'budget' && x.budgetId === y.budgetId));
+  return x.genre === y.genre &&
+    (x.genre !== 'budget' || (y.genre === 'budget' && x.budgetId === y.budgetId)) &&
+    (x.genre !== 'epargne' || (y.genre === 'epargne' && x.compteId === y.compteId));
 }
 
 /** Deux réalités sont les mêmes quand la nature, le sens et (pour un déplacement) les deux extrémités sont les mêmes. Rien d'autre n'en fait partie. */
 function memeRealite(a: RealiteDuFait, b: RealiteDuFait): boolean {
-  return a.nature === b.nature && a.sens === b.sens && memeExtremite(a.de, b.de) && memeExtremite(a.vers, b.vers);
+  return a.nature === b.nature && a.sens === b.sens && a.compteId === b.compteId && memeExtremite(a.de, b.de) && memeExtremite(a.vers, b.vers);
 }
 
 function copieRealite(r: RealiteDuFait): RealiteDuFait {
   const copie: RealiteDuFait = { nature: r.nature, sens: r.sens };
+  if (r.compteId !== undefined) {
+    copie.compteId = r.compteId;
+  }
   if (r.de !== undefined) {
     copie.de = copieExtremite(r.de);
   }
@@ -341,6 +351,16 @@ function etatDuFait(anticipe: Anticipe | undefined, date: DateCivile, aujourdhui
   return 'realise';
 }
 
+
+/** Le stock d'épargne utilise exactement les mêmes confirmations que le calcul financier. */
+export function etatFaitEpargne(date: DateCivile, montant: Centimes, marqueur: PaiementAnticipe | undefined, aujourdhui: DateCivile, realite: RealiteDuFait): EtatFait {
+  const anticipe = marqueur === undefined ? undefined : { date, montant, marqueur: lirePaiementAnticipe(marqueur, 'Mouvement d’épargne') };
+  return etatDuFait(anticipe, date, aujourdhui, realite);
+}
+export function faitEpargneEstRealise(date: DateCivile, montant: Centimes, marqueur: PaiementAnticipe | undefined, aujourdhui: DateCivile, realite: RealiteDuFait): boolean {
+  return etatFaitEpargne(date,montant,marqueur,aujourdhui,realite) === 'realise';
+}
+
 const NATURES_DU_FAIT: readonly NatureDuFait[] = ['revenu', 'charge', 'credit', 'epargne', 'depense', 'rentree', 'remboursement', 'deplacement'];
 
 /** Lit et valide une extrémité d'empreinte : jamais devinée, jamais réparée. */
@@ -349,8 +369,17 @@ function lireExtremite(valeur: unknown, quelle: string, mauvais: (detail: string
     throw mauvais(`${quelle} de l'empreinte doit être un objet « genre »`);
   }
   const e = valeur as Record<string, unknown>;
-  if (e['genre'] === 'reste-libre' || e['genre'] === 'epargne') {
-    return { genre: e['genre'] };
+  if (e['genre'] === 'reste-libre') {
+    return { genre: 'reste-libre' };
+  }
+  if (e['genre'] === 'epargne') {
+    if (e['compteId'] === undefined) {
+      return { genre: 'epargne' };
+    }
+    if (typeof e['compteId'] !== 'string' || e['compteId'] === '') {
+      throw mauvais(`${quelle} de l'empreinte a un identifiant de compte invalide`);
+    }
+    return { genre: 'epargne', compteId: e['compteId'] };
   }
   if (e['genre'] === 'budget') {
     if (typeof e['budgetId'] !== 'string' || e['budgetId'] === '') {
@@ -377,6 +406,12 @@ function lireRealite(valeur: unknown, mauvais: (detail: string) => ErreurMoteur)
   if (nature !== 'deplacement') {
     if (r['de'] !== undefined || r['vers'] !== undefined) {
       throw mauvais('seule l\'empreinte d\'un déplacement a une source et une destination');
+    }
+    if (r['compteId'] !== undefined) {
+      if (nature !== 'epargne' || typeof r['compteId'] !== 'string' || r['compteId'] === '') {
+        throw mauvais('identifiant de compte incompatible avec la nature du fait');
+      }
+      return { nature, sens: r['sens'], compteId: r['compteId'] };
     }
     return { nature, sens: r['sens'] };
   }
@@ -464,8 +499,8 @@ interface FaitsLus {
 function lireFaits(faits: FaitsMoteur, faitsBudgets: FaitsBudgets): FaitsLus {
   const lus: FaitsLus = { connus: new Map(), rentrees: new Map(), depenses: new Map(), remboursements: new Map(), deplacements: new Map(), avecMarqueurs: false };
   // Un fait NON marqué ne coûte presque rien : aucun texte, aucun objet n'est construit pour lui.
-  const anticipeDe = (marqueur: unknown, contexte: string, date: DateCivile, montant: Centimes, compte: boolean): Anticipe => {
-    const anticipe: Anticipe = { marqueur: lirePaiementAnticipe(marqueur, contexte), date, montant };
+  const anticipeDe = (marqueur: unknown, contexte: string, date: DateCivile, montant: Centimes, compte: boolean, realite?: RealiteDuFait): Anticipe => {
+    const anticipe: Anticipe = { marqueur: lirePaiementAnticipe(marqueur, contexte), date, montant, ...(realite === undefined ? {} : { realite }) };
     lus.avecMarqueurs = lus.avecMarqueurs || compte;
     return anticipe;
   };
@@ -475,7 +510,7 @@ function lireFaits(faits: FaitsMoteur, faitsBudgets: FaitsBudgets): FaitsLus {
       v.id,
       v.paiementAnticipe === undefined
         ? { date: v.dateReelle, montant: v.montant }
-        : { date: v.dateReelle, montant: v.montant, anticipe: anticipeDe(v.paiementAnticipe, `Le versement « ${v.id} »`, v.dateReelle, v.montant, true) },
+        : { date: v.dateReelle, montant: v.montant, anticipe: anticipeDe(v.paiementAnticipe, `Le versement « ${v.id} »`, v.dateReelle, v.montant, true, v.compteEpargneId === undefined ? undefined : { nature: 'epargne', sens: 'sortie', compteId: v.compteEpargneId }) },
     );
   }
   for (const r of faits.rentreesOccasionnelles ?? []) {
@@ -505,7 +540,9 @@ function lireFaits(faits: FaitsMoteur, faitsBudgets: FaitsBudgets): FaitsLus {
   }
   for (const d of faitsBudgets.deplacements ?? []) {
     const annule = d.annule === true;
-    const anticipe = d.paiementAnticipe === undefined ? undefined : anticipeDe(d.paiementAnticipe, `Le déplacement « ${d.id} »`, d.date, d.montant, !annule);
+    const anticipe = d.paiementAnticipe === undefined ? undefined : anticipeDe(d.paiementAnticipe, `Le déplacement « ${d.id} »`, d.date, d.montant, !annule,
+      d.de.genre === 'reste-libre' && d.vers.genre === 'epargne' && d.vers.compteId !== undefined ?
+        realiteDeDeplacement(d.de, d.vers, 'sortie') : undefined);
     if (annule) {
       continue;
     }
@@ -598,11 +635,16 @@ function fluxDeLaPeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | un
     if (aujourdhui === undefined && anticipe === undefined) {
       return;
     }
-    const etat = etatDuFait(anticipe, date, aujourdhui, realite);
+    // Les versements nommés (directs ou dérivés d'un déplacement) portent
+    // une réalité plus précise que leur ligne générique d'épargne. Elle doit
+    // être la même pour vérifier ET proposer l'empreinte de confirmation.
+    // Un ancien champ compte ne change jamais la nature effective d'une ligne.
+    const realiteCourante = realite.nature === 'epargne' ? anticipe?.realite ?? realite : realite;
+    const etat = etatDuFait(anticipe, date, aujourdhui, realiteCourante);
     if (etat === 'realise') {
       resultat.realise += signe * montant;
     } else {
-      const flux: Flux = { id, nature, signe, date, montant, etat, realite };
+      const flux: Flux = { id, nature, signe, date, montant, etat, realite: realiteCourante };
       const numero = anticipe?.marqueur.revisionFinanciere;
       if (numero !== undefined) {
         flux.revisionFinanciere = numero;
@@ -1006,6 +1048,7 @@ export function ajouterFiabilite(
   faitsReport: FaitsReport = {},
   optionsReport: OptionsReport = {},
   optionsFiabilite: OptionsFiabilite = {},
+  partitions?: ReadonlyMap<DateCivile, readonly PartReport[]>,
 ): ResultatFiabilite {
   const niveauCertain = lireOptions(optionsFiabilite);
   const aujourdhui = entrees.options.aujourdhui;
@@ -1017,7 +1060,7 @@ export function ajouterFiabilite(
   // R-C2 cas 1 : seulement avec l'option, et seulement pour les périodes certaines. Sans option, le report est calculé exactement comme avant.
   const { periodesCertaines: _fourni, ...autresOptions } = optionsReport;
   const certaines = resultat.periodes.filter((_p, i) => bases[i]!.certaine).map((p) => p.periode.debut);
-  const rapport = ajouterReport(resultat, faitsReport, certaines.length > 0 ? { ...autresOptions, periodesCertaines: certaines } : autresOptions);
+  const rapport = ajouterReport(resultat, faitsReport, certaines.length > 0 ? { ...autresOptions, periodesCertaines: certaines } : autresOptions, partitions);
 
   let chaine = chaineNeuve(0);
   let precedentesAJour = true;
