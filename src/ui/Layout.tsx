@@ -14,13 +14,15 @@ const ONGLETS: Array<{ route: Route; libelle: string }> = [
 ];
 
 /** Vrai tant que le navigateur annonce qu'il y a un réseau. « Faux » est fiable ; « vrai » ne garantit pas qu'internet fonctionne. */
-function useReseau(): boolean {
+export function useReseau(): boolean {
   const [reseau, setReseau] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   useEffect(() => {
     const enligne = (): void => setReseau(true);
     const horsligne = (): void => setReseau(false);
     window.addEventListener('online', enligne);
     window.addEventListener('offline', horsligne);
+    // Rattraper un changement survenu entre le premier rendu et l'abonnement.
+    if (typeof navigator !== 'undefined') setReseau(navigator.onLine);
     return () => {
       window.removeEventListener('online', enligne);
       window.removeEventListener('offline', horsligne);
