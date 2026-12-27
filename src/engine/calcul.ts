@@ -73,13 +73,13 @@ const RAYON_RAPPROCHEMENT_MINIMAL = 45;
  * ne doit jamais produire un reste libre trompeur (demande du 8 décembre 2026). Une année suffit pour toute fréquence
  * (annuelle comprise) et reste très en deçà de la marge d'échéances, donc le résultat ne dépend pas de la durée demandée.
  */
-const DISTANCE_MAXIMALE_RAPPROCHEMENT = 366;
+export const DISTANCE_MAXIMALE_RAPPROCHEMENT = 366;
 
 /**
  * Saisie sans rattachement (K13) : une échéance attendue peut doubler une saisie à la main quand sa date nominale est à moins de
  * 45 jours de la date saisie (seuil provisoire, comme le rayon des échéances voisines)…
  */
-const RAYON_SAISIE_SANS_RATTACHEMENT = 45;
+export const RAYON_SAISIE_SANS_RATTACHEMENT = 45;
 /**
  * … et que les montants se ressemblent : à 15 % près pour un montant exact, à 40 % près pour un montant approximatif ; un
  * montant prévu inconnu ne permet pas d'écarter le doute. Seuils provisoires, à confirmer avec l'écran de saisie.
@@ -195,7 +195,8 @@ interface FaitsVerifies {
   anomalies: Anomalie[];
 }
 
-function verifierFaits(faits: FaitsMoteur): FaitsVerifies {
+/** @internal Validation commune, également utilisée par la lecture calendaire R-C12. */
+export function verifierFaits(faits: FaitsMoteur): FaitsVerifies {
   lireDate(faits.debutSuivi, 'Début du suivi');
   const anomalies: Anomalie[] = [];
 
@@ -569,7 +570,7 @@ function moisToucheParLaPeriode(periode: Periode): number[] {
  * Une précision qui CHANGE le calcul à elle seule (un montant « ce mois uniquement », « non versé », une date déplacée…).
  * « C'est complet » n'a d'effet qu'avec des versements : il suit son versement et ne déclenche aucune alerte seul.
  */
-function statutSubstantiel(statut: StatutEcheance): boolean {
+export function statutSubstantiel(statut: StatutEcheance): boolean {
   return (
     statut.montant !== undefined ||
     statut.nonVerse !== undefined ||
@@ -586,7 +587,7 @@ function statutSubstantiel(statut: StatutEcheance): boolean {
  * Le rayon dépend du rythme LOCAL de la règle (la moitié de l'écart entre les deux voisines, au moins 45 jours) : il ne
  * dépend donc jamais de la durée demandée au calcul.
  */
-function candidatsPourOrphelin(
+export function candidatsPourOrphelin(
   dateDeLaCle: DateCivile,
   echeancesDeLaRegle: readonly Echeance[],
   estLibre: (echeance: Echeance) => boolean,
@@ -715,6 +716,11 @@ export interface ContexteExtension {
   premierePeriodeSansPaieRecue: boolean;
   /** Pour chaque échéance placée dans une période affichée : le rang de cette période (temps 2B-3 : un remboursement de charge ne se rattache qu'à une échéance existante). */
   periodeParCle: ReadonlyMap<string, number>;
+  /** Lignes déjà rattachées, mêmes montants et dates que dans le bilan. */
+  lignesParPeriode: readonly (readonly Ligne[])[];
+  /** Lignes normalisées d'occurrences provisionnées ayant des versements, hors affichage.
+   * Le rang est null si la période future n'est pas encore déterminée. Ces lignes ne sont jamais ajoutées aux bilans. */
+  lignesProvisionsHorsAffichage: ReadonlyMap<string, { ligne: Ligne; rang: number | null }>;
 }
 
 /**
@@ -722,6 +728,8 @@ export interface ContexteExtension {
  * échéances, mêmes périodes, mêmes seuils de rapprochement). Le calcul du temps 2A n'en a pas besoin : sans extension, rien ne change.
  */
 export interface ExtensionCalcul {
+  /** Occurrences explicites dont le règlement peut arrêter une provision avant la période comptable. */
+  clesProvisions?: readonly string[];
   /** Dépenses à comparer aux échéances libres des charges (K14). */
   saisiesDepenses?: readonly SaisieDepense[];
   /**
@@ -805,6 +813,8 @@ export function calculerBilansAvecExtension(faits: FaitsMoteur, options: Options
   const lignesParPeriode: Ligne[][] = periodes.map(() => []);
   const periodeParCle = new Map<string, number>();
   const horsPeriodes: Versement[] = [];
+  const clesProvisions = new Set(extension?.clesProvisions ?? []);
+  const lignesProvisionsHorsAffichage = new Map<string, { ligne: Ligne; rang: number | null }>();
 
   // 1. Les échéances.
   for (const echeance of echeances.values()) {
@@ -816,6 +826,16 @@ export function calculerBilansAvecExtension(faits: FaitsMoteur, options: Options
     const deplaceeAvantLeSuivi = echeance.dateInitiale !== null && comparerDates(echeance.dateNominale, debutDesEcheances) < 0;
     const periode = deplaceeAvantLeSuivi || index >= periodes.length ? undefined : periodes[index];
     if (periode === undefined) {
+      if (!deplaceeAvantLeSuivi && clesProvisions.has(echeance.cle) && rattaches.length > 0) {
+        const rattachee = toutes[index];
+        // Le bilan reste inchangé. Sans période de rattachement connue, le
+        // premier calendrier sert seulement à normaliser l'état et les montants
+        // de la ligne (le champ recuHorsPeriode n'est pas utilisé par le contrôle).
+        lignesProvisionsHorsAffichage.set(echeance.cle, {
+          ligne: construireLigneEcheance(echeance, statut, rattaches, rattachee ?? premiere, []),
+          rang: rattachee === undefined ? null : index,
+        });
+      }
       if (deplaceeAvantLeSuivi) {
         anomalies.push({
           code: 'echeance-hors-periodes',
@@ -1006,6 +1026,8 @@ export function calculerBilansAvecExtension(faits: FaitsMoteur, options: Options
     rapprochementsDepenses,
     premierePeriodeSansPaieRecue,
     periodeParCle,
+    lignesParPeriode,
+    lignesProvisionsHorsAffichage,
   });
   if (supplement !== undefined && supplement.surResteLibre.length !== periodes.length) {
     throw new ErreurMoteur('Une extension du calcul doit donner, pour chaque période, ce que le reste libre paie en plus.');
@@ -1220,10 +1242,10 @@ interface EntreesCandidats {
 }
 
 /** Les échéances de chaque règle, triées par date, et ce qui les rend « libres » (aucun versement, pas déclarées non versées). */
-function preparerRechercheDeCandidats(
+export function preparerRechercheDeCandidats(
   echeances: ReadonlyMap<string, Echeance>,
   statuts: ReadonlyMap<string, StatutEcheance>,
-  versementsParCle: ReadonlyMap<string, Versement[]>,
+  versementsParCle: ReadonlyMap<string, readonly unknown[]>,
 ): EntreesCandidats {
   const echeancesParRegle = new Map<string, Echeance[]>();
   for (const echeance of echeances.values()) {
@@ -1255,7 +1277,7 @@ interface SaisieACompare {
  * Au-delà de 45 jours, un candidat est « éloigné » : proposé, jamais suggéré. Une suggestion exige UNE seule règle candidate, strictement
  * la plus proche, à 15 jours au plus et 5 % au plus d'écart, pour un montant connu.
  */
-function chercherCandidats(
+export function chercherCandidats(
   saisie: SaisieACompare,
   entrees: EntreesCandidats,
   parametres: { rayon: number; regleAcceptee: (regleId: string) => boolean; montantConnuExige?: boolean },
@@ -1725,7 +1747,7 @@ function construireBilan(
       revenus += ligne.montantCompte;
     } else if (ligne.nature === 'epargne') {
       epargnePrevue += ligne.montantCompte;
-    } else {
+    } else if (ligne.provisionBudgetId === undefined) {
       charges += ligne.montantCompte;
     }
     if (
@@ -1750,7 +1772,7 @@ function construireBilan(
   const incoherences: Incoherence[] = [...incoherencesDeLaPeriode];
   const sommeParNature = (natures: readonly NatureRegle[]): number =>
     lignes
-      .filter((l) => !l.informative && l.montantCompte !== null && natures.includes(l.nature))
+      .filter((l) => !l.informative && l.provisionBudgetId === undefined && l.montantCompte !== null && natures.includes(l.nature))
       .reduce((total, l) => total + (l.montantCompte ?? 0), 0);
   if (
     sommeParNature(['revenu']) !== revenus ||

@@ -87,7 +87,7 @@ export function controlerStockSuivi(
       map.set(id, ajouter(map.get(id) ?? 0, montant));
     for (const m of mouvements) {
       if (m.type === 'interne') incrementer(sorties, m.deCompteId, m.montant);
-      else if (m.compteId !== undefined) incrementer(m.type === 'apport' ? sorties : entrees, m.compteId, m.montant);
+      else if (m.compteId !== undefined) incrementer(m.type === 'apport' || m.type === 'paiement' ? sorties : entrees, m.compteId, m.montant);
     }
 
     if (!localisationIncertaine) {

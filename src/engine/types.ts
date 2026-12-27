@@ -316,6 +316,8 @@ export interface Ligne {
   montantRecu: Centimes;
   /** Ce que la ligne compte dans les totaux ; `null` = inconnu (jamais compté pour zéro). */
   montantCompte: Centimes | null;
+  /** Présent uniquement si cette échéance est imputée à un budget de provision. MontantCompte reste le montant brut de la facture. */
+  provisionBudgetId?: string;
   /** Date prévue par la règle quand l'utilisateur a déplacé CETTE échéance (sinon `null`). */
   dateNominaleInitiale: DateCivile | null;
   informative: boolean;
@@ -326,7 +328,7 @@ export interface Ligne {
   rattachement: Rattachement | null;
 }
 
-export type CodeAvertissement = 'A1' | 'A3' | 'A4' | 'A5' | 'A6';
+export type CodeAvertissement = 'A1' | 'A3' | 'A4' | 'A5' | 'A6' | 'A7';
 
 export interface Avertissement {
   code: CodeAvertissement;
@@ -368,7 +370,7 @@ export interface ZeroConnu {
   motif: 'mois-non-concerne';
 }
 
-export type CodeIncoherence = 'K1' | 'K2' | 'K4' | 'K8' | 'K10' | 'K11' | 'K12' | 'K13' | 'K14' | 'K15' | 'K16' | 'K17' | 'K18';
+export type CodeIncoherence = 'K1' | 'K2' | 'K4' | 'K7' | 'K8' | 'K10' | 'K11' | 'K12' | 'K13' | 'K14' | 'K15' | 'K16' | 'K17' | 'K18';
 
 /**
  * Une incohérence trouvée à CHAQUE calcul (R19.8). Une période qui en porte une est « à vérifier » : le moteur ne donne

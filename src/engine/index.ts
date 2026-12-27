@@ -34,5 +34,23 @@ export type * from './fiabilite-types.ts';
 export { calculerSituationEpargne } from './epargne.ts';
 export type * from './epargne-types.ts';
 
-export { calculerBilansAvecEpargne } from './epargne-integration.ts';
+export { calculerBilansAvecEpargne,calculerBilansAvecEpargneEtMisesDeCote } from './epargne-integration.ts';
+export type {LienMiseDeCoteProvision,MiseDeCoteProvision,MotifMiseDeCoteProvision} from './provisions-mise-de-cote.ts';
 export type { ResultatAvecEpargne } from './epargne-integration.ts';
+
+export { construireApercuPeriodeSuivante } from './apercu.ts';
+export type { ApercuPeriodeSuivante, ReportApercu } from './apercu.ts';
+
+export {calculerCoutsAnnuels} from './couts-annuels.ts';
+export type {CoutsAnnuels,LigneCoutAnnuel} from './couts-annuels.ts';
+
+export type {RapprochementCout} from './rapprochements-couts.ts';
+
+export {calculerSuggestionsProvisions} from './provisions-suggestions.ts';
+export type {OptionsSuggestionsProvisions,SuggestionProvision,SuggestionsProvisions,RaisonBlocageSuggestion} from './provisions-suggestions.ts';
+
+export {calculerListeEcheancesAVenir} from './previsions-echeances.ts';
+export type {ListeEcheancesAVenir,LigneEcheancier,SectionEcheancier,EtatEcheancier,MotifEcheancier} from './previsions-echeances.ts';
+
+export {calculerFinsCredits} from './previsions-fins-credits.ts';
+export {calculerBilansAvecLocalisationsProvisions,type LienLocalisationProvision,type AnnulationProvisionLocalisee,type ResultatLocalisationsProvisions,type VentilationLocalisation,type PaiementLocalise} from './provisions-localisation.ts';
