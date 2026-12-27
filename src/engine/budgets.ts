@@ -20,10 +20,12 @@
 //
 // Jamais de solde bancaire : un budget est une réservation dans KOMBIEN, pas de l'argent présent sur un compte (R4.14, point 6).
 
+import type { AttributionsRemboursement, OrigineSomme } from './budgets-types.ts';
 import { calculerBilansAvecExtension, type ContexteExtension, type ExtensionCalcul, type SaisieDepense } from './calcul.ts';
 import { ajouterJours, comparerDates, estDateValide, libelleDate, type DateCivile } from './dates.ts';
 import { fusionnerMorceaux, libelleEuros, ordreQuiCouvreLeMieux, prelever, sommeMorceaux, type EtatDeBudget, type Morceau } from './deplacements.ts';
 import { lireCleEcheance } from './echeances.ts';
+import { ajouterProjectionsProvisions, planifierProvisions, type PlanProvisions } from './provisions-integration.ts';
 import { RegistreOriginesEpargne } from './epargne-origines.ts';
 import type { VersementOrigineEpargne } from './epargne-types.ts';
 import type { PontOriginesReport } from './pont-report.ts';
@@ -52,6 +54,8 @@ import {
   type ExtremiteDeplacement,
   type RapprochementDeplacement,
   type ChargeSansCategorie,
+  type CouvertureParEpargne,
+  type DemandeCouvertureEpargne,
   type DepenseHorsPeriodes,
   type DepensePeriode,
   type EtatDepenses,
@@ -142,6 +146,8 @@ function lireInstant(valeur: unknown, contexte: string): string {
 
 const CLES_BUDGETS = [
   'budgets',
+  'liensProvisions',
+  'cumulsInitiauxProvisions',
   'depenses',
   'tickets',
   'confirmations',
@@ -305,6 +311,14 @@ function lireDepenses(faits: FaitsBudgets, tickets: ReadonlyMap<string, TicketRe
     }
   }
   return resultat.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** @internal Même lecture des dépenses/tickets que le moteur de budgets, sans calculer de période ni de dotation. */
+export function lireDepensesPourCoutsAnnuels(faits: FaitsBudgets) {
+  const tickets = lireTickets(faits);
+  const depenses = lireDepenses(faits, tickets);
+  verifierPaiementsParBon(depenses, lireBons(faits));
+  return { depenses, tickets };
 }
 
 function lireConfirmations(faits: FaitsBudgets): ConfirmationDepenses[] {
@@ -483,6 +497,8 @@ interface DeplacementLu {
   echeanceCle: string | null;
   annule: boolean;
   gardeCouvertA: Centimes | null;
+  /** V1.93 : couverture par l'épargne (correction comptable interne), JAMAIS une opération saisie : absente de la liste présentée, des apports et des hors-périodes. */
+  couverture?: { budgetId: string; paiementMouvementId: string };
 }
 
 const PREFIXE_VERSEMENT_DEPLACEMENT = 'deplacement:';
@@ -561,6 +577,26 @@ function lireDeplacements(faits: FaitsBudgets, budgets: readonly BudgetLu[], reg
   return resultat.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
+/** V1.93 : les couvertures par l'épargne demandées par E1 rejoignent les faits du jour, au même rang qu'avant (ordre des identifiants), mais restent des couvertures. */
+function fusionnerCouvertures(saisis: DeplacementLu[], couvertures: readonly DemandeCouvertureEpargne[], budgets: readonly BudgetLu[]): DeplacementLu[] {
+  if (couvertures.length === 0) return saisis;
+  const vus = new Set(saisis.map((d) => d.id));
+  const ajoutes: DeplacementLu[] = [];
+  for (const c of couvertures) {
+    const id = lireChaine(c.id, 'Identifiant de couverture');
+    if (vus.has(id)) throw new ErreurMoteur(`La couverture ${id} existe déjà : un identifiant ne sert qu'une fois.`);
+    vus.add(id);
+    const date = lireDateFait(c.date, `Date de la couverture ${id}`);
+    verifierCentimes(c.montant, `Montant de la couverture ${id}`);
+    if (c.montant <= 0) throw new ErreurMoteur(`Le montant de la couverture ${id} n'est pas positif.`);
+    const budgetId = lireChaine(c.budgetId, `Provision de la couverture ${id}`);
+    if (!budgets.some((b) => b.id === budgetId)) throw new ErreurMoteur(`La couverture ${id} désigne le budget ${budgetId}, qui n'existe pas.`);
+    ajoutes.push({ id, date, montant: c.montant, de: { genre: 'epargne', compteId: lireChaine(c.compteId, `Livret de la couverture ${id}`) }, vers: { genre: 'reste-libre' },
+      libelle: null, echeanceCle: null, annule: false, gardeCouvertA: null, couverture: { budgetId, paiementMouvementId: lireChaine(c.paiementMouvementId, `Paiement de la couverture ${id}`) } });
+  }
+  return [...saisis, ...ajoutes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
 function lireEspeces(faits: FaitsBudgets): EspecesRetireesListe {
   const vus = new Set<string>();
   const liste: EspecesRetireesListe['liste'] = [];
@@ -609,6 +645,8 @@ interface Suivi {
   consommeNonConfirme?: Map<number, Centimes>;
   /** Ce que les remboursements de la période ont rendu à ce budget (le dépassement payé par le reste libre d'abord). */
   remboursements: Centimes;
+  /** V1.93 : les couvertures par l'épargne de ce budget dans la période (le dépassement qu'elles couvrent n'est pas à la charge du reste libre). */
+  couvertures: CouvertureParEpargne[];
 }
 
 /** Ce que le modèle sait des déplacements d'une période AVANT le reste libre final (que le calcul des périodes donne ensuite). */
@@ -632,6 +670,8 @@ interface DonneesDeplacements {
   epargneNonConfirmee: Centimes;
   /** Les déplacements qui sortent du reste libre (pour l'avertissement de la période, M7). */
   sortantsDuResteLibre: string[];
+  /** V1.93 : couvertures par l'épargne (jamais des apports). */
+  couvertures: CouvertureParEpargne[];
 }
 
 interface ModelePeriode {
@@ -728,12 +768,39 @@ interface Restitution {
   jour: DateCivile;
   budgetId: string;
   montant: Centimes;
+  /** V1.95 : le remboursement d'une provision (jamais renseigné pour les dépenses ordinaires). */
+  remboursementId?: string;
 }
 
 interface PlacementRemboursements {
   parPeriode: RemboursementsPeriode[];
   restitutions: Restitution[][];
   horsPeriodes: RemboursementHorsPeriodes[];
+}
+
+/** 2C-4 : une seule imputation, selon le cycle explicitement lié. On ne
+ * modifie pas la préparation partagée entre les deux passes du moteur :
+ * la restitution utilise les morceaux du registre, par le chemin M10. */
+function rattacherRemboursementsProvisions(placement:PlacementRemboursements,plan:PlanProvisions|undefined):PlacementRemboursements {
+  if(plan===undefined||plan.remboursementsAuBudget.size===0)return placement;
+  const restitutions=placement.restitutions.map(l=>[...l]);
+  const parPeriode=placement.parPeriode.map((periode,index)=>{
+    let montantRendu=0;
+    const liste=periode.liste.map(r=>{
+      const budgetId=plan.remboursementsAuBudget.get(r.id);
+      if(budgetId===undefined)return r;
+      const part=r.repartition[0];
+      if(r.repartition.length!==1||part?.traitement!=='deduit-de-la-charge'||part.montant!==r.montant)
+        throw new ErreurMoteur('Le remboursement de provision ne correspond pas à une charge de la même période.');
+      montantRendu+=r.montant;
+      restitutions[index]!.push({jour:r.date,budgetId,montant:r.montant,remboursementId:r.id});
+      return {...r,repartition:[{...part,budgetId,traitement:'rendu-au-budget' as const}]};
+    });
+    return montantRendu===0?periode:{...periode,liste,
+      deduitsDesCharges:periode.deduitsDesCharges-montantRendu,
+      rendusAuxBudgets:periode.rendusAuxBudgets+montantRendu};
+  });
+  return {...placement,parPeriode,restitutions};
 }
 
 const parDateEtId = (a: { date: DateCivile; id: string }, b: { date: DateCivile; id: string }): number =>
@@ -1137,6 +1204,7 @@ function preparerModele(
     }
     const index = indexPeriodeContenant(periodes, deplacement.date);
     if (index < 0) {
+      if (deplacement.couverture !== undefined) continue;
       const avant = premierePeriode === undefined || comparerDates(deplacement.date, premierePeriode.debut) < 0;
       deplacementsHorsPeriodes.push({
         id: deplacement.id,
@@ -1175,6 +1243,30 @@ function preparerModele(
   return { attributionsParPeriode, horsPeriodes, placement, deplacementsParPeriode, deplacementsHorsPeriodes, confirmeJusquau, sures };
 }
 
+/** Observation préparatoire E1 : aucune affectation, aucun effet financier.
+ * Les morceaux sont lus AU JOUR du déplacement, sans déplacer la réserve. */
+export interface EtatReserveProvision {
+  budgetId: string;
+  date: DateCivile;
+  periodeDebut: DateCivile;
+  reserve: Centimes;
+  nonConfirmee: Centimes;
+  archive: boolean;
+  originesSures: OrigineSomme[];
+  originesConnues: OrigineSomme[];
+}
+export interface ObservationReserveProvision extends EtatReserveProvision {
+  mouvementId: string;
+  autreFaitBudgetMemeJour: boolean;
+}
+export interface ObserverReserveProvision {
+  budgetParMouvement: ReadonlyMap<string,string>;
+  reinitialiser: () => void;
+  lire: (observation: ObservationReserveProvision) => void;
+  // Suivi facultatif après les faits du jour, sans ajouter de jour au calcul.
+  suivre?: {budgets:ReadonlySet<string>;jusquau:DateCivile;dates?:readonly DateCivile[];lire:(etat:EtatReserveProvision)=>void};
+}
+
 function construireModele(
   contexte: ContexteExtension,
   budgets: readonly BudgetLu[],
@@ -1183,9 +1275,13 @@ function construireModele(
   dotationsParDebut: Map<string, Centimes>,
   pont?: PontOriginesReport,
   versementsDirects: readonly VersementOrigineEpargne[] = [],
+  provisions?: PlanProvisions,
+  observation?: ObserverReserveProvision,
+  attributions?: AttributionsRemboursement,
 ): Modele {
   const periodes = contexte.periodes;
-  const { attributionsParPeriode, horsPeriodes, placement, deplacementsParPeriode, deplacementsHorsPeriodes, confirmeJusquau, sures } = preparation;
+  const { attributionsParPeriode, horsPeriodes, deplacementsParPeriode, deplacementsHorsPeriodes, confirmeJusquau, sures } = preparation;
+  const placement=rattacherRemboursementsProvisions(preparation.placement,provisions);
 
   // Les versements réels déjà comptés dans une ligne ne sont que des transferts de provenance.
   const versementsDirectsParPeriode: VersementOrigineEpargne[][] = periodes.map(() => []);
@@ -1203,11 +1299,11 @@ function construireModele(
   for (const [index, periode] of periodes.entries()) {
     const origineBudget = pont?.cleBudget(index) ?? index;
     const originePropre = pont?.clePropre(index) ?? index;
-    const estSure = (m: Morceau): boolean => pont === undefined
+    const estSure = (m: Morceau): boolean => m.origine >= 0 && (pont === undefined
       ? m.origine === index || sures[m.origine] === true
-      : pont.sureDansPeriode(m, index, sures);
+      : pont.sureDansPeriode(m, index, sures));
     let jourCourant = periode.debut;
-    const estSurePourOrdre = (m: Morceau): boolean => pont?.surePourOrdre(m, index, sures, jourCourant) ?? estSure(m);
+    const estSurePourOrdre = (m: Morceau): boolean => m.origine >= 0 && (pont?.surePourOrdre(m, index, sures, jourCourant) ?? estSure(m));
     const lireOrigines = (morceaux: readonly Morceau[]) => pont?.lireOrigines(morceaux, estSure) ??
       morceaux.map(m => ({ periodeDebut: periodes[m.origine]?.debut ?? periode.debut, montant: m.montant, statut: estSure(m) ? 'sur' as const : 'non-confirme' as const }));
     const suivis = new Map<string, Suivi>();
@@ -1216,8 +1312,12 @@ function construireModele(
         continue;
       }
       const archive = estArchive(budget, periode);
-      const dotation = archive ? 0 : dotationDe(budget, periode);
-      const avant = morceauxParBudget.get(budget.id) ?? [];
+      const arretProvision = provisions?.arrets.get(budget.id);
+      const dotation = archive || (arretProvision !== undefined && index > arretProvision) ? 0 : dotationDe(budget, periode);
+      const initial=provisions?.cumulsInitiaux.get(budget.id);
+      const anciens=morceauxParBudget.get(budget.id) ?? [];
+      const avant=initial!==undefined&&initial.montant>0&&periode.debut===budget.debut
+        ? fusionnerMorceaux([...anciens,{origine:initial.origine,montant:initial.montant}]) : anciens;
       suivis.set(budget.id, {
         budget,
         archive,
@@ -1233,8 +1333,28 @@ function construireModele(
         nonCouverts: 0,
         consomme: new Map<number, Centimes>(),
         remboursements: 0,
+        couvertures: [],
       });
     }
+    const etatReserve=(suivi:Suivi,date:DateCivile):EtatReserveProvision=>{
+      const sure=(m:Morceau)=>m.origine>=0&&(pont?.surePourOrdre(m,index,sures,date)??estSure(m));
+      const parts=suivi.morceaux.filter(sure);
+      const connues=suivi.morceaux.filter(m=>m.origine>=0);
+      const lues:OrigineSomme[]=pont?.lireOrigines(connues,sure)??connues.map(m=>({periodeDebut:periodes[m.origine]!.debut,statut:sure(m)?'sur':'non-confirme',montant:m.montant}));
+      const originesConnues=lues.filter(m=>!m.origineIndeterminee).map(({periodeDebut,statut,montant})=>({periodeDebut,statut,montant}));
+      const originesSures=originesConnues.filter(m=>m.statut==='sur');
+      return {budgetId:suivi.budget.id,date,periodeDebut:periode.debut,reserve:sommeMorceaux(suivi.morceaux),
+        nonConfirmee:sommeMorceaux(suivi.morceaux)-sommeMorceaux(parts),archive:suivi.archive,originesSures,originesConnues};
+    };
+    const suiviEtats=observation?.suivre;
+    const lireEtats=(date:DateCivile)=>{
+      if(suiviEtats===undefined||date>suiviEtats.jusquau)return;
+      for(const id of suiviEtats.budgets){const budget=suivis.get(id);if(budget!==undefined)suiviEtats.lire(etatReserve(budget,date));}
+    };
+    // Les sondes sans fait ne déclenchent ni actualisation du pont ni mouvement.
+    const datesSondes=suiviEtats===undefined?[]:[...new Set([periode.debut,suiviEtats.jusquau,...(suiviEtats.dates??[])])]
+      .filter(d=>periode.debut<=d&&d<periode.fin&&d<=suiviEtats.jusquau).sort();
+    let indexSonde=0;
     const consommer = (suivi: Suivi, pris: readonly Morceau[]): void => {
       for (const m of pris) {
         suivi.consomme.set(m.origine, (suivi.consomme.get(m.origine) ?? 0) + m.montant);
@@ -1245,14 +1365,60 @@ function construireModele(
       }
     };
     /**
+     * V1.95 (décision 4) : défaire `aRendre` de couverture par l'épargne ordinaire. Sans preuve : la plus récente d'abord, comme avant, SAUF quand des livrets DISTINCTS portent une couverture et
+     * que la partie rendue n'est ni nulle ni totale : le choix du livret serait arbitraire, le calcul est signalé « à préciser » (jamais présenté). Un seul livret (aucun impact physique) : inchangé.
+     * Avec la preuve explicite de TOUS les remboursements de provision du jour : chaque livret rend exactement sa part (la plus récente d'abord DANS le livret), jamais plus que ce qu'il a financé,
+     * et la somme est exactement `aRendre`, sinon « incohérente ».
+     */
+    const defaireCouvertures = (suivi: Suivi, aRendre: Centimes, contexte?: {jour: DateCivile; budgetId: string; ids: readonly string[]}): void => {
+      const recentes = [...suivi.couvertures].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+      const defaire = (liste: readonly CouvertureParEpargne[], montant: Centimes): void => {
+        let x = montant;
+        for (const c of liste) {
+          const part = Math.min(c.montant, x);
+          c.montant -= part;
+          c.rendu += part;
+          x -= part;
+        }
+      };
+      const rapporter = (type: 'a-preciser' | 'incoherente' | 'appliquee'): void => {
+        if (attributions !== undefined && contexte !== undefined) attributions.rapporter({ type, budgetId: contexte.budgetId, jour: contexte.jour, remboursementIds: contexte.ids });
+      };
+      const demandes = attributions === undefined || contexte === undefined ? [] : contexte.ids.flatMap(id => { const d = attributions.demandes.get(id); return d === undefined ? [] : [d]; });
+      if (demandes.length === 0) {
+        if (attributions !== undefined && aRendre > 0) {
+          const livrets = new Set(recentes.filter(c => c.montant > 0).map(c => c.compteId));
+          if (livrets.size >= 2 && aRendre < recentes.reduce((total, c) => total + c.montant, 0)) rapporter('a-preciser');
+        }
+        defaire(recentes, aRendre);
+        return;
+      }
+      // Une preuve existe pour au moins un remboursement du jour : elle doit couvrir TOUS ceux de ce budget ce jour-là (une preuve partielle ne dit rien du reste).
+      const parts = new Map<string, Centimes>();
+      for (const d of demandes) for (const p of d) parts.set(p.compteId, (parts.get(p.compteId) ?? 0) + p.montant);
+      const net = (compteId: string): Centimes => recentes.filter(c => c.compteId === compteId).reduce((total, c) => total + c.montant, 0);
+      const somme = [...parts.values()].reduce((total, v) => total + v, 0);
+      if (demandes.length !== (contexte?.ids.length ?? 0) || somme !== aRendre || [...parts].some(([compteId, part]) => part > net(compteId))) {
+        rapporter('incoherente');
+        defaire(recentes, aRendre);
+        return;
+      }
+      for (const [compteId, part] of [...parts].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) defaire(recentes.filter(c => c.compteId === compteId), part);
+      rapporter('appliquee');
+    };
+    /**
      * Un remboursement rend l'argent d'un budget (M10) : d'abord le dépassement que le reste libre avait payé, puis ce que les dépenses ont
      * consommé, dans l'ordre INVERSE de la consommation (le non confirmé d'abord, par période d'origine décroissante, puis le sûr), jamais
      * plus que ce qui a été consommé ; l'éventuel excédent (A1) va à la période en cours, toujours sûre. Un remboursement ne rend donc
      * JAMAIS sûr de l'argent qui ne l'était pas, et revient exactement à la situation où la dépense aurait été plus petite.
      */
-    const restituer = (suivi: Suivi, montant: Centimes): void => {
+    const restituer = (suivi: Suivi, montant: Centimes, contexte?: {jour: DateCivile; budgetId: string; ids: readonly string[]}): void => {
       let reste = montant;
-      const regle = Math.min(suivi.dette, reste);
+      // V1.93 (décision 3) : la part du dépassement qu'une couverture par l'épargne a payée n'a JAMAIS été payée par le reste libre : elle ne lui est pas rendue.
+      // Le remboursement la rend en dernier (après la part que la provision avait financée), à l'épargne ordinaire, jamais deux fois la même part.
+      const couvert = suivi.couvertures.reduce((total, c) => total + c.montant, 0);
+      const protege = Math.min(suivi.dette, couvert);
+      const regle = Math.min(suivi.dette - protege, reste);
       suivi.dette -= regle;
       reste -= regle;
       // M10 : restituer selon la priorité lors de la consommation, pas
@@ -1283,6 +1449,15 @@ function construireModele(
           reste -= part;
         }
       }
+      if (protege > 0 && reste > 0) {
+        // Ce qui dépasse la part financée par la provision défait d'abord la couverture par l'épargne (la plus récente d'abord), centime pour centime.
+        const aRendre = Math.min(protege, reste);
+        suivi.dette -= aRendre;
+        reste -= aRendre;
+        defaireCouvertures(suivi, aRendre, contexte);
+      } else if (attributions !== undefined && contexte !== undefined) {
+        defaireCouvertures(suivi, 0, contexte);   // rien n'est rendu à l'épargne ordinaire : une éventuelle preuve doit le dire aussi
+      }
       if (reste > 0) {
         rendus.push({ origine: origineBudget, montant: reste });
       }
@@ -1295,6 +1470,14 @@ function construireModele(
         throw new ErreurMoteur(`Le budget ${budgetId} n'existe pas encore dans la période du ${libelleDate(periode.debut)}.`);
       }
       return suivi;
+    };
+    const imputerDepense = (budgetId:string,montant:Centimes):void => {
+      const suivi = suiviDe(budgetId);
+      const prelevement = prelever(suivi.morceaux, montant, estSurePourOrdre);
+      suivi.morceaux = prelevement.reste;
+      suivi.dette += prelevement.manque;
+      suivi.depense += montant;
+      consommer(suivi, prelevement.pris);
     };
     let resteLibre: Morceau[] = pont?.commencer(periode.debut) ?? [];
     const donnees: DonneesDeplacements = {
@@ -1310,6 +1493,7 @@ function construireModele(
       epargneNonConfirmeeEntree: 0,
       epargneNonConfirmee: 0,
       sortantsDuResteLibre: [],
+      couvertures: [],
     };
 
     const appliquerVersementDirect = (v: VersementOrigineEpargne): void => {
@@ -1393,7 +1577,14 @@ function construireModele(
       } else if (d.de.genre === 'reste-libre' && d.vers.genre === 'budget') {
         donnees.resteLibreVersBudgets += d.montant;
       } else if (d.de.genre === 'epargne' && d.vers.genre === 'reste-libre') {
-        donnees.apportsVersResteLibre += d.montant;
+        if (d.couverture !== undefined && d.de.compteId !== undefined) {
+          // V1.93 : une couverture n'est ni un apport ni une opération : elle est suivie à part, avec sa provision.
+          const couverture: CouvertureParEpargne = { id: d.id, date: d.date, budgetId: d.couverture.budgetId, compteId: d.de.compteId, montant: d.montant, rendu: 0 };
+          donnees.couvertures.push(couverture);
+          suiviDe(d.couverture.budgetId).couvertures.push(couverture);
+        } else {
+          donnees.apportsVersResteLibre += d.montant;
+        }
       } else if (d.de.genre === 'epargne' && d.vers.genre === 'budget') {
         donnees.apportsVersBudgets += d.montant;
       } else if (d.de.genre === 'reste-libre' && d.vers.genre === 'epargne') {
@@ -1407,7 +1598,7 @@ function construireModele(
       if (d.de.genre === 'reste-libre' && (d.vers.genre === 'budget' || d.echeanceCle === null)) {
         donnees.sortantsDuResteLibre.push(d.id);
       }
-      donnees.liste.push({
+      if (d.couverture === undefined) donnees.liste.push({
         id: d.id,
         libelle: d.libelle,
         date: d.date,
@@ -1422,6 +1613,14 @@ function construireModele(
         garde,
         ...(localisationEpargneIncertaine?{localisationEpargneIncertaine:true}:{}),
       });
+      const affectation=d.vers.genre==='budget'?provisions?.affectationsInitiales.get(d.vers.budgetId):undefined;
+      if(affectation?.deplacementId===d.id&&couvert!==d.montant){
+        // M5 « je garde » conserve le déplacement et sa part financée par le
+        // reste libre, mais cette dernière ne prouve pas une réserve ancienne.
+        for(const liste of contexte.incoherencesParPeriode)liste.push({code:'K7',
+          message:'La réserve initiale ne couvre pas entièrement le déplacement lié à la provision.',
+          donnees:{echeances:affectation.echeanceCle,raison:'reserve-initiale-insuffisante',deplacementId:d.id,montant:d.montant,couvert}});
+      }
       if (d.montant - couvert > 0 && !garde && d.de.genre === 'budget') {
         const budget = suiviDe(d.de.budgetId).budget;
         contexte.incoherencesParPeriode[index]?.push({
@@ -1443,11 +1642,13 @@ function construireModele(
       deplacements: DeplacementLu[];
       versements: VersementOrigineEpargne[];
       rendus: Map<string,Centimes>;
+      /** V1.95 : les remboursements de provision de ce jour, par budget. */
+      rendusIds: Map<string,string[]>;
     }>();
     const jourDe = (date: DateCivile) => {
       let j = faitsParJour.get(date);
       if (j === undefined) {
-        j = {depenses:new Map(),deplacements:[],versements:[],rendus:new Map()};
+        j = {depenses:new Map(),deplacements:[],versements:[],rendus:new Map(),rendusIds:new Map()};
         faitsParJour.set(date,j);
       }
       return j;
@@ -1456,25 +1657,34 @@ function construireModele(
       const parBudget = jourDe(a.rattachee ? periode.debut : a.depense.dateComptee).depenses;
       parBudget.set(a.budgetId,(parBudget.get(a.budgetId) ?? 0)+a.part.montant);
     }
+    const previsionsDifferees = new Map<string,Centimes>();
+    for (const c of provisions?.consommations[index] ?? []) {
+      if(c.previsionDifferee===true){
+        previsionsDifferees.set(c.budgetId,(previsionsDifferees.get(c.budgetId)??0)+c.montant);
+        continue;
+      }
+      const parBudget = jourDe(c.date).depenses;
+      parBudget.set(c.budgetId,(parBudget.get(c.budgetId) ?? 0)+c.montant);
+    }
     for (const d of deplacementsParPeriode[index] ?? []) jourDe(d.date).deplacements.push(d);
     for (const v of versementsDirectsParPeriode[index] ?? []) jourDe(v.date).versements.push(v);
     for (const x of placement.restitutions[index] ?? []) {
       const rendus = jourDe(x.jour).rendus;
       rendus.set(x.budgetId,(rendus.get(x.budgetId) ?? 0)+x.montant);
+      if (x.remboursementId !== undefined) {
+        const ids = jourDe(x.jour).rendusIds;
+        ids.set(x.budgetId,[...(ids.get(x.budgetId) ?? []),x.remboursementId]);
+      }
     }
     for (const jour of [...faitsParJour.keys()].sort()) {
+      while(indexSonde<datesSondes.length&&datesSondes[indexSonde]!<jour)lireEtats(datesSondes[indexSonde++]!);
       jourCourant = jour;
       resteLibre = pont?.actualiserLibre(resteLibre,jour) ?? resteLibre;
       const faits = faitsParJour.get(jour)!;
       // 1. Les dépenses du jour d'abord (M4) : elles consomment le sûr d'abord.
       const parBudget = faits.depenses;
       for (const [budgetId, montant] of [...parBudget.entries()].sort()) {
-        const suivi = suiviDe(budgetId);
-        const prelevement = prelever(suivi.morceaux, montant, estSurePourOrdre);
-        suivi.morceaux = prelevement.reste;
-        suivi.dette += prelevement.manque;
-        suivi.depense += montant;
-        consommer(suivi, prelevement.pris);
+        imputerDepense(budgetId,montant);
       }
       // 2. Puis les déplacements du jour, dans l'ordre qui les couvre le mieux (tous les ordres sont essayés) : l'heure est inconnue, K17 ne signale que ce qu'AUCUN
       //    ordre ne couvrirait. À égalité, l'ordre des identifiants (le résultat ne dépend jamais de l'ordre de saisie).
@@ -1495,6 +1705,17 @@ function construireModele(
       for (const id of ordre) {
         const prochain = duJour.find((d) => d.id === id);
         if (prochain !== undefined) {
+          const budgetId=observation?.budgetParMouvement.get(prochain.id);
+          if(budgetId!==undefined&&prochain.de.genre==='reste-libre'&&prochain.vers.genre==='epargne'&&prochain.vers.compteId!==undefined){
+            const suivi=suivis.get(budgetId);
+            if(suivi!==undefined){
+              // L'ordre du moteur est une convention ; un autre fait le même
+              // jour empêche d'en déduire une heure ou une capacité certaine.
+              const autreFaitBudgetMemeJour=faits.depenses.has(budgetId)||faits.rendus.has(budgetId)||
+                duJour.some(d=>d.id!==prochain.id&&[d.de,d.vers].some(e=>e.genre==='budget'&&e.budgetId===budgetId));
+              observation!.lire({...etatReserve(suivi,jour),mouvementId:prochain.id,autreFaitBudgetMemeJour});
+            }
+          }
           appliquer(prochain);
         }
       }
@@ -1507,8 +1728,19 @@ function construireModele(
       //    déficit réel, K17 reste possible et « je garde » le lève ; l'heure est inconnue).
       const rendusDuJour = faits.rendus;
       for (const [budgetId, montant] of [...rendusDuJour.entries()].sort()) {
-        restituer(suiviDe(budgetId), montant);
+        restituer(suiviDe(budgetId), montant, {jour, budgetId, ids: faits.rendusIds.get(budgetId) ?? []});
       }
+      lireEtats(jour);
+      if(datesSondes[indexSonde]===jour)indexSonde++;
+    }
+    while(indexSonde<datesSondes.length)lireEtats(datesSondes[indexSonde++]!);
+
+    // Pour une facture provisionnée encore ouverte et remboursée, la
+    // consommation du solde attendu est exclusivement une projection :
+    // elle ne peut servir de provenance à un remboursement réel.
+    if(previsionsDifferees.size>0){
+      jourCourant=ajouterJours(periode.fin,-1);
+      for(const [budgetId,montant] of [...previsionsDifferees.entries()].sort())imputerDepense(budgetId,montant);
     }
 
     for (const suivi of suivis.values()) {
@@ -1521,6 +1753,13 @@ function construireModele(
         dotationsParDebut.set(periode.debut, (dotationsParDebut.get(periode.debut) ?? 0) + suivi.dotation);
       }
       const disponible = suivi.dotation + cumuleEntrantSur + cumuleEntrantNonConfirme;
+      const initial=provisions?.cumulsInitiaux.get(suivi.budget.id);
+      const cumulInitialDeclare=initial===undefined?undefined:{
+        sourceId:initial.sourceId,
+        ajoute:periode.debut===suivi.budget.debut?initial.montant:0,
+        entrantNonConfirme:sommeMorceaux(suivi.avant.filter(m=>m.origine===initial.origine)),
+        restantNonConfirme:sommeMorceaux(suivi.morceaux.filter(m=>m.origine===initial.origine)),
+      };
       lignesParPeriode[index]?.push({
         budgetId: suivi.budget.id,
         libelle: suivi.budget.libelle,
@@ -1529,6 +1768,7 @@ function construireModele(
         cumuleEntrant: cumuleEntrantSur + cumuleEntrantNonConfirme,
         cumuleEntrantSur,
         cumuleEntrantNonConfirme,
+        ...(cumulInitialDeclare===undefined?{}:{cumulInitialDeclare}),
         disponible,
         depense: suivi.depense,
         depassement: suivi.dette,
@@ -1556,6 +1796,7 @@ function construireModele(
         donnees.resteLibreVersBudgets -
         donnees.budgetsVersResteLibre -
         donnees.apportsVersResteLibre -
+        donnees.couvertures.reduce((total, c) => total + c.montant, 0) -
         (placement.parPeriode[index]?.horsBudgetTotal ?? 0) -
         (placement.parPeriode[index]?.deduitsDesCharges ?? 0),
     );
@@ -1702,7 +1943,7 @@ export function calculerBilansAvecBudgets(faits: FaitsMoteur, faitsBudgets: Fait
  * Aucun partage entre appels publics, aucune conservation de résultats ni de registre d'origines.
  * Les faits et options restent identiques pendant les deux passes.
  */
-export function preparerCalculBudgets(faits: FaitsMoteur, faitsBudgets: FaitsBudgets, options: OptionsCalcul) {
+export function preparerCalculBudgets(faits: FaitsMoteur, faitsBudgets: FaitsBudgets, options: OptionsCalcul, couvertures: readonly DemandeCouvertureEpargne[] = [], attributions?: AttributionsRemboursement) {
   if (options.budgetsReserves !== undefined) {
     throw new ErreurMoteur('Les budgets sont fournis : « budgetsReserves » ne peut pas l\'être aussi (les dotations viennent des budgets).');
   }
@@ -1714,7 +1955,7 @@ export function preparerCalculBudgets(faits: FaitsMoteur, faitsBudgets: FaitsBud
   const remboursements = lireRemboursements(faitsBudgets, depenses);
   const confirmations = lireConfirmations(faitsBudgets);
   const distinctes = new Set(faitsBudgets.depensesDistinctes ?? []);
-  const deplacements = lireDeplacements(faitsBudgets, budgets, faits.regles);
+  const deplacements = fusionnerCouvertures(lireDeplacements(faitsBudgets, budgets, faits.regles), couvertures, budgets);
   const especes = lireEspeces(faitsBudgets);
   const deplacementsDistincts = new Set(faitsBudgets.deplacementsDistincts ?? []);
 
@@ -1790,13 +2031,14 @@ export function preparerCalculBudgets(faits: FaitsMoteur, faitsBudgets: FaitsBud
   // données variant (dotations et supplément) sont lues après controler dans calcul.ts.
   // La garde de calendrier permet de repartir de zéro si cette dépendance évolue.
   let commun: { calendrier: string; preparation: ReturnType<typeof preparerModele>; alertes: Incoherence[][] } | undefined;
-  return (pont?: PontOriginesReport, versementsDirects: readonly VersementOrigineEpargne[] = []): ResultatBudgets => {
+  return (pont?: PontOriginesReport, versementsDirects: readonly VersementOrigineEpargne[] = [], observation?: ObserverReserveProvision): ResultatBudgets => {
     const dotationsParDebut = new Map<string, Centimes>();
-    const garde: { modele?: Modele; rapprochementsDepenses: ResultatBudgets['rapprochementsDepenses']; premierePeriodeSansPaieRecue: boolean } = {
+    const garde: { modele?: Modele; provisions?: PlanProvisions; rapprochementsDepenses: ResultatBudgets['rapprochementsDepenses']; premierePeriodeSansPaieRecue: boolean } = {
       rapprochementsDepenses: [],
       premierePeriodeSansPaieRecue: false,
     };
     const extension: ExtensionCalcul = {
+      ...(Array.isArray(faitsBudgets.liensProvisions)?{clesProvisions:faitsBudgets.liensProvisions.filter(l=>l.mode==='provisionnee').map(l=>l.echeanceCle)}:{}),
       saisiesDepenses: saisies.map((s) =>
         dateDesSaisies.get(s.reference) === true ? { ...s, dansLaPremierePeriode: true } : s,
       ),
@@ -1811,7 +2053,9 @@ export function preparerCalculBudgets(faits: FaitsMoteur, faitsBudgets: FaitsBud
         commun.alertes.forEach((liste, i) => {
           for (const k of liste) contexte.incoherencesParPeriode[i]?.push({ ...k, donnees: { ...k.donnees } });
         });
-        const construit = construireModele(contexte, budgets, deplacements, commun.preparation, dotationsParDebut, pont, versementsDirects);
+        const provisions = planifierProvisions(contexte, faits, faitsBudgets, options);
+        if (provisions !== undefined) garde.provisions = provisions;
+        const construit = construireModele(contexte, budgets, deplacements, commun.preparation, dotationsParDebut, pont, versementsDirects, provisions, observation, attributions);
         garde.modele = construit;
         garde.rapprochementsDepenses = [...contexte.rapprochementsDepenses];
         garde.premierePeriodeSansPaieRecue = contexte.premierePeriodeSansPaieRecue;
@@ -1834,7 +2078,9 @@ export function preparerCalculBudgets(faits: FaitsMoteur, faitsBudgets: FaitsBud
       const d = m.deplacements;
       const apports = d.apportsVersResteLibre + d.apportsVersBudgets;
       const rp = m.remboursements;
-      const gaucheTotal = bilan.revenus + m.cumulesEntrants + apports;
+      // V1.93 : la couverture par l'épargne est une entrée de l'équation (elle annule un dépassement payé par le reste libre) mais jamais un apport.
+      const couvertures = d.couvertures.reduce((total, c) => total + c.montant, 0);
+      const gaucheTotal = bilan.revenus + m.cumulesEntrants + apports + couvertures;
       // Avec les remboursements (jamais des revenus) : les charges et les dépenses sont comptées NETTES de ce qui leur a été rendu.
       const droiteTotal =
         bilan.charges -
@@ -1853,6 +2099,7 @@ export function preparerCalculBudgets(faits: FaitsMoteur, faitsBudgets: FaitsBud
       const deplacementsPeriode: DeplacementsPeriode = {
         liste: d.liste,
         apportsEpargne: apports,
+        ...(d.couvertures.length === 0 ? {} : { couverturesParEpargne: d.couvertures.map((c) => ({ ...c })).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) }),
         versementsEpargneDepuisResteLibre: d.resteLibreVersEpargne,
         versementsEpargneDepuisBudgets: d.budgetsVersEpargne,
         nonConfirmePorteParLeResteLibre: d.nonConfirmePorteParLeResteLibre,
@@ -1940,6 +2187,7 @@ export function preparerCalculBudgets(faits: FaitsMoteur, faitsBudgets: FaitsBud
     const coutsNets = calculerCoutsNets(depenses, remboursements);
     const coutsNetsCharges = calculerCoutsNetsCharges(faits.regles, remboursements, periodes);
     ajouterAvertissementsA1(periodes, coutsNets, coutsNetsCharges);
+    ajouterProjectionsProvisions(periodes,garde.provisions,options.aujourdhui);
     const credits = calculerCredits(bons, depenses);
     // K18 : UNE entrée par charge sans catégorie, avec les périodes qu'elle rend « à vérifier » (un seul geste la lève partout).
     const parCharge = new Map<string, ChargeSansCategorie>();

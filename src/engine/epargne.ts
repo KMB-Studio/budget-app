@@ -37,7 +37,7 @@ function netsDuCompte(compteId:string,mouvements:readonly MouvementEpargne[],com
       if(m.versCompteId===compteId) nets.push({id:m.id,date:m.date,montant:m.montant,ambigu:false});
       // Une identité inconnue n'est pas attribuée automatiquement à un autre compte.
     } else if(m.compteId===compteId || m.compteId===undefined || !comptes.has(m.compteId)) {
-      nets.push({id:m.id,date:m.date,montant:m.type==='apport'?-m.montant:m.montant,ambigu:m.compteId!==compteId});
+      nets.push({id:m.id,date:m.date,montant:m.type==='versement'||m.type==='remboursement'?m.montant:-m.montant,ambigu:m.compteId!==compteId});
     }
   }
   return nets;
@@ -90,7 +90,7 @@ export function calculerSituationEpargne(faits:FaitsEpargne, mouvements:readonly
   const avertissements:AvertissementEpargne[]=[];const mIds=new Set<string>();
   for(const m of mouvements){id(m.id,mIds,'Mouvement épargne');date(m.date);montant(m.montant,'positif');if(typeof m.realise!=='boolean')throw new ErreurMoteur('Mouvement épargne : état réel obligatoire.');
     if(m.type==='interne'){if(!idValide(m.deCompteId)||!idValide(m.versCompteId)||m.deCompteId===m.versCompteId)throw new ErreurMoteur('Virement interne : deux comptes distincts sont nécessaires.');}
-    else if(m.type!=='versement'&&m.type!=='apport')throw new ErreurMoteur('Mouvement épargne : nature inconnue.');
+    else if(m.type!=='versement'&&m.type!=='apport'&&m.type!=='paiement'&&m.type!=='remboursement')throw new ErreurMoteur('Mouvement épargne : nature inconnue.');
     else if(m.compteId!==undefined&&!idValide(m.compteId))throw new ErreurMoteur('Mouvement épargne : identifiant de compte invalide.');
   }
   const reels=mouvements.filter(m=>m.realise&&m.date<=o.dateDuCalcul).sort((a,b)=>cmp(a.date,b.date)||cmp(a.id,b.id));
@@ -139,5 +139,9 @@ export function calculerSituationEpargne(faits:FaitsEpargne, mouvements:readonly
   }
   avertissements.push(...controlerStockSuivi(ids,reels,observations));
   const periode=reels.filter(m=>m.date>=o.periodeDebut&&m.date<o.periodeFin);const misDeCotePeriode=somme(periode.filter(m=>m.type==='versement').map(m=>m.montant));const apportsPeriode=somme(periode.filter(m=>m.type==='apport').map(m=>m.montant));
-  return {comptes:sorties,totalEpargne:sorties.length&&sorties.every(c=>c.solde!==null)?somme(sorties.map(c=>c.solde!)):null,misDeCotePeriode,apportsPeriode,economiesPeriode:periode.length?somme([misDeCotePeriode,-apportsPeriode]):null,avertissements,rapprochements:rapprochements(candidates,reels,rentrees.filter(r=>r.realise&&r.date<=o.dateDuCalcul)),...lireMontantsDepart(faits,o)};
+  // 2C-4 : un paiement direct est une sortie de provenance, pas un mouvement d'épargne du budget : il n'ouvre pas « économies de la période ».
+  // V1.95 : un remboursement perçu sur un livret n'est pas non plus un mouvement d'épargne du budget (le budget l'a déjà compté) : « économies de la période » inchangées (R7.7).
+  const mouvementsDeLaPeriode=periode.filter(m=>m.type!=='paiement'&&m.type!=='remboursement');
+  const paiementsDirects=faits.paiementsDepuisEpargne!==undefined&&faits.paiementsDepuisEpargne.length>0?{paiementsDirectsPeriode:somme(periode.filter(m=>m.type==='paiement').map(m=>m.montant))}:{};
+  return {comptes:sorties,totalEpargne:sorties.length&&sorties.every(c=>c.solde!==null)?somme(sorties.map(c=>c.solde!)):null,misDeCotePeriode,apportsPeriode,...paiementsDirects,economiesPeriode:mouvementsDeLaPeriode.length?somme([misDeCotePeriode,-apportsPeriode]):null,avertissements,rapprochements:rapprochements(candidates,reels,rentrees.filter(r=>r.realise&&r.date<=o.dateDuCalcul)),...lireMontantsDepart(faits,o)};
 }

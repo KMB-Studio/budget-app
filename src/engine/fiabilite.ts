@@ -184,7 +184,8 @@ function basePeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | undefi
   const aConfirmer = flux.autres.filter((f) => estAConfirmer(f.etat));
   const conditions: ConditionsCertain = {
     // Un paiement déclaré par anticipation sans confirmation effective n'est pas « confirmé » (correction D-C29), même si sa date est passée.
-    montantsConfirmes: montantsConfirmes(bilan, aujourdhui) && aConfirmer.length === 0,
+    montantsConfirmes: montantsConfirmes(bilan, aujourdhui) && aConfirmer.length === 0 &&
+      !bilan.budgets.lignes.some(l=>(l.cumulInitialDeclare?.entrantNonConfirme??0)>0),
     categoriesCompletes: bilan.categoriesACompleter.length === 0,
     depensesAJour: aJour,
     aucuneIncoherence: !bilan.aVerifier,
@@ -594,6 +595,42 @@ function morceauxDeLigne(ligne: Ligne, faits: FaitsLus): Morceau[] | null {
   return null;
 }
 
+/** États normalisés des paiements d'une ligne, identiques à ceux des flux R18/D-C29.
+ * Jamais de confirmation déduite d'un statut « payé » seul. */
+export function preparerPaiementsProvision(faits: FaitsMoteur, faitsBudgets: FaitsBudgets, dateCalcul: DateCivile | undefined) {
+  const lus = lireFaits(faits, faitsBudgets);
+  return (ligne: Ligne) => {
+    const morceaux = morceauxDeLigne(ligne, lus);
+    if (morceaux === null) return null;
+    return morceaux.map(m => ({ date:m.date, montant:m.montant,
+      realise:dateCalcul !== undefined && etatDuFait(m.anticipe,m.date,dateCalcul,REALITE_DE_LIGNE[ligne.nature]) === 'realise' }));
+  };
+}
+
+/** 2C-4 : l'état de réalisation d'UN versement de charge ou de crédit désigné par son identifiant (paiement direct depuis un livret).
+ * C'est exactement l'état qui décide si ce versement consomme la provision : aucune seconde règle, donc aucun écart possible. `null` : versement introuvable. */
+export function preparerEtatsVersements(faits: FaitsMoteur, faitsBudgets: FaitsBudgets, dateCalcul: DateCivile) {
+  const lus = lireFaits(faits, faitsBudgets);
+  return (versementId: string, nature: NatureRegle): { date: DateCivile; montant: Centimes; realise: boolean } | null => {
+    const m = lus.connus.get(versementId);
+    return m === undefined ? null : { date: m.date, montant: m.montant, realise: etatDuFait(m.anticipe, m.date, dateCalcul, REALITE_DE_LIGNE[nature]) === 'realise' };
+  };
+}
+
+/** Lecture de l'échéancier R21(a), avec la même réalité d'un versement nommé
+ * ou d'un déplacement d'épargne que le flux R18. Ne modifie pas les paiements
+ * des provisions, ni les anciens résultats. */
+export function preparerPaiementsEcheancier(faits: FaitsMoteur, faitsBudgets: FaitsBudgets, dateCalcul: DateCivile) {
+  const lus = lireFaits(faits, faitsBudgets);
+  return (ligne: Ligne) => {
+    const morceaux = morceauxDeLigne(ligne, lus);
+    if (morceaux === null) return null;
+    const realite = REALITE_DE_LIGNE[ligne.nature];
+    return morceaux.map(m => ({date: m.date, montant: m.montant,
+      etat: etatDuFait(m.anticipe, m.date, dateCalcul, ligne.nature === 'epargne' ? m.anticipe?.realite ?? realite : realite)}));
+  };
+}
+
 const natureDuFait = (ligne: Ligne): FaitDatePlusTard['nature'] =>
   ligne.origine === 'occasionnelle' ? 'rentree' : ligne.nature === 'revenu' ? 'revenu' : ligne.nature === 'epargne' ? 'epargne' : 'charge';
 
@@ -685,6 +722,12 @@ function fluxDeLaPeriode(bilan: BilanPeriodeBudgets, aujourdhui: DateCivile | un
       const anticipe = faits.deplacements.get(d.id);
       // La réalité n'est construite que pour un fait marqué (les autres n'en ont jamais besoin : « réalisé » ou « prévu »).
       ajouter(d.id, 'deplacement', apport ? 1 : -1, d.date, d.montant, anticipe, anticipe === undefined ? REALITE_DEPENSE : realiteDeDeplacement(d.de, d.vers, apport ? 'entree' : 'sortie'));
+    }
+  }
+  // V1.93 : une couverture par l'épargne n'est pas une opération présentée, mais ce que l'épargne a payé entre bien dans l'argent restant (même flux réel qu'avant, au centime).
+  for (const c of bilan.budgets.deplacements.couverturesParEpargne ?? []) {
+    if (c.montant > 0) {
+      ajouter(c.id, 'deplacement', 1, c.date, c.montant, undefined, REALITE_DEPENSE);
     }
   }
   return resultat;
@@ -916,7 +959,8 @@ function calculerTrois(bilan: BilanPeriodeReport, base: BasePeriode, contexte: C
       classement.etat === 'exact' &&
       base.aJour &&
       !bilan.periodeProvisoire &&
-      (b.cumulesEntrants === 0 || contexte.precedentesAJour);
+      (b.cumulesEntrants === 0 || contexte.precedentesAJour) &&
+      !b.lignes.some(l=>(l.cumulInitialDeclare?.entrantNonConfirme??0)>0);
     argentRestant = montantFiable(classement, certain);
   }
 

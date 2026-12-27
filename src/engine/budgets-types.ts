@@ -108,6 +108,10 @@ export interface ConfirmationDepenses {
 
 export interface FaitsBudgets {
   budgets: Budget[];
+  /** Liens explicites d'une occurrence à son budget de provision. Aucun rattachement par libellé. */
+  liensProvisions?: import('./provisions.ts').LienProvision[];
+  /** Déclarations uniques de réservations initiales, distinctes des flux. */
+  cumulsInitiauxProvisions?: import('./provisions.ts').CumulInitialProvision[];
   depenses?: Depense[];
   tickets?: TicketRetrouve[];
   confirmations?: ConfirmationDepenses[];
@@ -149,6 +153,8 @@ export interface MontantsBudget {
   cumuleEntrant: Centimes;
   cumuleEntrantSur: Centimes;
   cumuleEntrantNonConfirme: Centimes;
+  /** Part du cumul issue de la déclaration initiale, jamais confirmée par M6. */
+  cumulInitialDeclare?: { sourceId: string; ajoute: Centimes; entrantNonConfirme: Centimes; restantNonConfirme: Centimes };
   /** Dotation + cumulé (R4.2) : une comptabilité. */
   disponible: Centimes;
   /** Dépenses de la période rangées dans ce budget (toutes, même celles qui dépassent). */
@@ -210,7 +216,7 @@ export interface BudgetsPeriode {
   confirmeJusquau: DateCivile | null;
   /**
    * L'équation de conservation du temps 2B (T6), vraie au centime quand il y a un reste libre :
-   * revenus + cumulés entrants + apports d'épargne = charges + épargne + dépenses dans les budgets + hors budget + restants +
+   * revenus + cumulés entrants + apports d'épargne (+ couvertures par l'épargne, V1.93) = charges + épargne + dépenses dans les budgets + hors budget + restants +
    * reste libre + versements vers l'épargne depuis les budgets. (Sans déplacement : les deux derniers termes sont nuls.)
    */
   equation: { gauche: Centimes; droite: Centimes; juste: boolean } | null;
@@ -230,6 +236,8 @@ export interface BilanPeriodeBudgets extends BilanPeriode {
    */
   periodeProvisoire: boolean;
   budgets: BudgetsPeriode;
+  /** Projections des cycles explicites dans la période de calcul : jamais un fait ajouté. */
+  projectionsProvisions?: import('./provisions-integration.ts').ProjectionCycleProvision[];
 }
 
 export type MotifHorsPeriodes = 'avant-le-debut-du-suivi' | 'apres-les-periodes-calculees';
@@ -431,10 +439,56 @@ export const NATURES_DES_DEPLACEMENTS = {
   epargneNonConfirmee: 'calcule-d-apres-les-saisies',
 } as const satisfies Record<string, NatureMontant>;
 
+/**
+ * V1.93 (décision 1) : couverture budgétaire d'un paiement direct depuis un livret, dont une part est payée par l'épargne ORDINAIRE confirmée (et non par le compte courant).
+ * Ce n'est PAS une opération : ni un virement, ni un apport, ni un revenu, ni une économie négative ; elle n'est jamais dans `liste` ni dans `apportsEpargne`. Elle annule seulement, dans
+ * le reste libre, le dépassement de la provision que cette part aurait fait payer au reste libre (une seule déduction). Le paiement réel reste UN seul paiement, avec
+ * l'information « X € payés depuis l'épargne » (`PaiementLocalise.ordinaire`). Terme technique : « couverture par l'épargne ».
+ */
+export interface CouvertureParEpargne {
+  /** Identifiant technique de la couverture (jamais celui d'une opération saisie ni présentée). */
+  id: string;
+  /** Le jour du paiement. */
+  date: DateCivile;
+  /** La provision dont le dépassement est couvert. */
+  budgetId: string;
+  /** Le livret réellement débité. */
+  compteId: string;
+  /** Ce que l'épargne ordinaire porte encore du paiement (nette des remboursements déjà rendus à l'épargne ordinaire). */
+  montant: Centimes;
+  /** Déjà rendu à l'épargne ordinaire par des remboursements reçus la même période (décision 3). */
+  rendu: Centimes;
+}
+
+/** Demande INTERNE de couverture (jamais saisie, jamais sauvegardée) : le moteur des provisions (E1) la déduit d'un paiement direct dont la part ordinaire est confirmée. */
+export interface DemandeCouvertureEpargne {
+  /** Identifiant technique (ordre déterministe des faits du jour) ; ne désigne aucune opération saisie. */
+  id: string;
+  /** Le mouvement du paiement direct réel que la couverture accompagne (les avertissements sur la couverture désignent ce paiement). */
+  paiementMouvementId: string;
+  date: DateCivile;
+  montant: Centimes;
+  budgetId: string;
+  compteId: string;
+}
+
+/**
+ * Demande INTERNE (V1.95, décision 4) : la preuve explicite, par livret, de la part ordinaire d'un remboursement (jamais saisie ici, jamais sauvegardée). `rapporter` reçoit ce que le calcul
+ * a fait de chaque jour de remboursement d'une provision : `a-preciser` (plusieurs livrets, partie seulement rendue, aucune preuve : le calcul n'est PAS présentable),
+ * `incoherente` (la preuve ne correspond pas à ce que le remboursement rend) ou `appliquee`.
+ */
+export interface RapportAttribution { type: 'a-preciser' | 'incoherente' | 'appliquee'; budgetId: string; jour: DateCivile; remboursementIds: readonly string[] }
+export interface AttributionsRemboursement {
+  demandes: ReadonlyMap<string, readonly { compteId: string; montant: Centimes }[]>;
+  rapporter: (rapport: RapportAttribution) => void;
+}
+
 export interface DeplacementsPeriode {
   liste: DeplacementPeriode[];
-  /** Argent qui ENTRE dans KOMBIEN depuis l'épargne sans être un revenu : épargne → reste libre ou → budget (S-44, S-46). */
+  /** Argent qui ENTRE dans KOMBIEN depuis l'épargne sans être un revenu : épargne → reste libre ou → budget (S-44, S-46). Jamais la couverture ci-dessous. */
   apportsEpargne: Centimes;
+  /** V1.93 : les couvertures par l'épargne de la période (absent s'il n'y en a aucune). Côté entrées de l'équation, avec les apports, mais jamais un apport. */
+  couverturesParEpargne?: CouvertureParEpargne[];
   /** Reste libre → épargne (en entier) : déjà dans « épargne » du bilan (versement d'épargne du temps 2A, S-43, S-48, S-49). */
   versementsEpargneDepuisResteLibre: Centimes;
   /** Budget → épargne : le reste libre ne bouge pas, le restant du budget baisse (S-45). */
