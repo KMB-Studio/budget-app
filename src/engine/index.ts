@@ -54,3 +54,11 @@ export type {ListeEcheancesAVenir,LigneEcheancier,SectionEcheancier,EtatEcheanci
 
 export {calculerFinsCredits} from './previsions-fins-credits.ts';
 export {calculerBilansAvecLocalisationsProvisions,type LienLocalisationProvision,type AnnulationProvisionLocalisee,type ResultatLocalisationsProvisions,type VentilationLocalisation,type PaiementLocalise} from './provisions-localisation.ts';
+
+// Temps 2C-5 : lecture d'observation séparée du résultat financier historique.
+export { calculerObservation, SEUIL_EXCEPTION_OBSERVATION } from './observation.ts';
+export type * from './observation.ts';
+
+// Lot 2C-5 : bilans de période et calendaires à dates réelles.
+export {calculerBilansR14} from "./bilans-r14.ts";
+export type * from "./bilans-r14.ts";
